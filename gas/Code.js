@@ -999,6 +999,17 @@ function sameEntryInLog_(lot, serial, clientId) {
   return '';
 }
 
+// その容器に有効な入力記録があるか（ロットも同じもの）
+function validLogRow_(lot, serial) {
+  const log = getSpreadsheet_().getSheetByName(SHEET_LOG);
+  if (!log) return false;
+  const label = lot.prefix + serial;
+  return logRowsMatching_(log, LC_SERIAL, label).some(function(row) {
+    const r = log.getRange(row, 1, 1, LC_STATUS + 1).getDisplayValues()[0];
+    return r[LC_LOT] === lot.lotId && r[LC_STATUS] === '有効';
+  });
+}
+
 function recordOne_(payload) {
   {
     const again = savedResult_(payload.clientId);
@@ -1031,7 +1042,7 @@ function recordOne_(payload) {
       (ENTRY_GRIDS_[lot.sheetName] = sh.getRange(GRID_FIRST_ROW, GRID_FIRST_COL, GRID_ROWS, BLOCK_WIDTH * BLOCKS).getValues());
     const filledBefore = countGrid_(lot, grid);
     const pr = pos.row - GRID_FIRST_ROW, pc = pos.numberCol + 1 - GRID_FIRST_COL;
-    const prev = parseMassCells_(grid[pr].slice(pc, pc + 5));
+    let prev = parseMassCells_(grid[pr].slice(pc, pc + 5));
     // 二重送信: 1回目が本当に成績表に入っているときだけ、書かずに1回目の結果を返す（入っていなければふつうに書く）
     if (again && prev !== null && String(again.serial) === serial && again.mass === prev) { again.duplicateSend = true; return again; }
     // 覚えておいた結果が消えていても（キャッシュは消えることがある）、同じ入力（同じ容器・iPadで入れた時刻が同じ）が
@@ -1040,6 +1051,9 @@ function recordOne_(payload) {
       const sent = sameEntryInLog_(lot, serial, payload.clientId);
       if (sent) return { recordId: sent, clientId: payload.clientId, serial: serial, mass: mass, prev: prev, duplicateSend: true };
     }
+    // 成績表には書けたが入力記録を書く前に止まった保存を送り直したとき（11/16 15:19 HXR11156 が7分止まり、送り直しでダブりになった）:
+    // 同じ値で、その容器の有効な入力記録が1つもなければ、ダブりではなく1回目として書く
+    if (!again && prev !== null && !payload.overwrite && prev === mass && mass !== CIRCLE && !validLogRow_(lot, serial)) prev = null;
     // 底黒: 〇が付いている容器がもう一度流れても二重には記録しない
     if (mass === CIRCLE && prev === CIRCLE) return { recordId: null, clientId: payload.clientId, serial: serial, mass: mass, prev: prev, already: true };
     const cells = massCells_(mass);

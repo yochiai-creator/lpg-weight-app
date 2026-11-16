@@ -834,6 +834,17 @@ function check(name, ok, detail) {
     let e1 = ''; try { c.skipLotMail({ lotId: L.lotId }); } catch (e) { e1 = e.message; }
     check('送信済みのロットは送らずに消せない', e1.includes('送信済み'), e1);
   }
+  // ---- v136: 成績表には書けたが入力記録の前で止まった保存を送り直しても、ダブりにしない（11/16 HXR11156）
+  {
+    const m = load(), c = m.ctx; c.setup();
+    const L = c.createLot({ prefix: 'DB', start: '00101', kind: '20kg' });
+    const pos = c.slotPosition_(55);
+    m.ss.getSheetByName(L.sheetName || c.findLot_(L.lotId).sheetName).getRange(pos.row, pos.numberCol + 1, 1, 5).setValues([c.massCells_(16.6)]);
+    const r1 = c.recordEntry({ lotId: L.lotId, serial: '00156', mass: 16.6, clientId: 'dtest-' + Date.now().toString(36) + '-1' });
+    const r2 = c.recordEntry({ lotId: L.lotId, serial: '00156', mass: 16.6, clientId: 'dtest-' + (Date.now() + 9000).toString(36) + '-2' });
+    const kinds = r => (r.results ? r.results[0] : r).kind;
+    check('送り直しで記録のない入力は通常（ダブりにしない）、そのあと本当に2回流れたらダブり', kinds(r1) === '通常' && kinds(r2) === 'ダブり', JSON.stringify([r1, r2]));
+  }
   // ---- v135: まとめて送信のメールで底黒がわかる（通常のあとに【底黒（再搬入）】の見出し、容器区分に「・底黒」）
   {
     const m = load(), c = m.ctx; c.setup();
