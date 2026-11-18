@@ -834,6 +834,25 @@ function check(name, ok, detail) {
     let e1 = ''; try { c.skipLotMail({ lotId: L.lotId }); } catch (e) { e1 = e.message; }
     check('送信済みのロットは送らずに消せない', e1.includes('送信済み'), e1);
   }
+  // ---- v137: 底黒は同じロットを別の日にもう一度登録できる（前の底黒が完了していれば「底黒2」の別の成績表）
+  {
+    const m = load(), c = m.ctx; c.setup();
+    const a = c.createLot({ prefix: 'SB', start: '79601', kind: '30kg', spec: '底黒' });
+    let e1 = ''; try { c.createLot({ prefix: 'SB', start: '79601', kind: '30kg', spec: '底黒' }); } catch (e) { e1 = e.message; }
+    c.recordEntry({ lotId: a.lotId, serial: '79601' }); c.completeLot({ lotId: a.lotId });
+    const b = c.createLot({ prefix: 'SB', start: '79601', kind: '30kg', spec: '底黒' });
+    c.recordEntry({ lotId: b.lotId, serial: '79616' });
+    const lb = c.findLot_(b.lotId);
+    let e2 = ''; try { c.createLot({ prefix: 'SB', start: '79601', kind: '30kg', spec: '底黒' }); } catch (e) { e2 = e.message; }
+    c.completeLot({ lotId: b.lotId });
+    const c3 = c.createLot({ prefix: 'SB', start: '79601', kind: '30kg', spec: '底黒' });
+    check('底黒: 入力中なら同じロットは登録できず、完了後は「底黒2」「底黒3」の別の成績表になる',
+      a.lotId === 'SB79601-底黒' && /登録済み|重なります/.test(e1) && b.lotId === 'SB79601-底黒2' && lb.sheetName === '成績表_SB79601-79700_底黒2' &&
+      lb.spec === '底黒' && /登録済み|重なります/.test(e2) && c3.lotId === 'SB79601-底黒3',
+      JSON.stringify([a.lotId, e1, b.lotId, lb.sheetName, e2, c3.lotId]));
+    const sk = c.readProgress_(c.findLot_(b.lotId));
+    check('底黒2: 2回目の成績表には2回目に流した分だけ〇', Object.keys(sk).join(',') === '79616', JSON.stringify(sk));
+  }
   // ---- v136: 成績表には書けたが入力記録の前で止まった保存を送り直しても、ダブりにしない（11/16 HXR11156）
   {
     const m = load(), c = m.ctx; c.setup();

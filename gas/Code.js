@@ -756,8 +756,19 @@ function createLot(input) {
     if (!/^[A-Z0-9]*$/.test(prefix)) throw new Error('記号は英数字で入力してください');
 
     const spec = input.spec === SPEC_SOKO ? SPEC_SOKO : '';
-    const lotId = prefix + start + (spec ? '-' + SPEC_SOKO : '');
     const lots = readLots_();
+    // 底黒は同じロットを別の日にまた流すことがある（11/18 HBB79616〜79620）。前の底黒が完了していれば「底黒2」「底黒3」…で別の成績表にする
+    let sokoNo = '';
+    if (spec) {
+      const base = prefix + start + '-' + SPEC_SOKO;
+      for (let n = 1; ; n++) {
+        const id = base + (n > 1 ? n : '');
+        const same = lots.filter(function(l) { return l.lotId === id; })[0];
+        if (!same) { sokoNo = n > 1 ? String(n) : ''; break; }
+        if (same.status !== STATUS_DONE) throw new Error('この組容器番号は登録済みです: ' + id);
+      }
+    }
+    const lotId = prefix + start + (spec ? '-' + SPEC_SOKO + sokoNo : '');
     lots.forEach(function(l) {
       if (l.lotId === lotId) throw new Error('この組容器番号は登録済みです: ' + lotId);
     });
@@ -767,7 +778,7 @@ function createLot(input) {
         throw new Error('入力中の「' + (l.spec ? l.spec + ' ' : '') + l.prefix + l.start + '〜' + l.end + '」と番号が重なります。先にそちらを完了してください');
       }
     });
-    const sheetName = REPORT_PREFIX + prefix + start + '-' + end.slice(-Math.min(end.length, 5)) + (spec ? '_' + SPEC_SOKO : '');
+    const sheetName = REPORT_PREFIX + prefix + start + '-' + end.slice(-Math.min(end.length, 5)) + (spec ? '_' + SPEC_SOKO + sokoNo : '');
     const lot = {
       lotId: lotId, prefix: prefix, start: start, end: end,
       kind: String(input.kind || ''), status: STATUS_ACTIVE, sheetName: sheetName, spec: spec,
@@ -1355,11 +1366,11 @@ function undeleteLot(lotId) {
     const idx = [];
     v.forEach(function(r, i) { if (String(r[LC_LOT]) === lotId && r[LC_STATUS] === '削除') idx.push(i); });
     if (!idx.length) throw new Error('削除した記録が見つかりません: ' + lotId);
-    const m = String(lotId).match(/^(.*?)(\d+)(-底黒)?$/);
+    const m = String(lotId).match(/^(.*?)(\d+)(-底黒(\d*))?$/);
     if (!m) throw new Error('ロットIDの形が違います: ' + lotId);
     const prefix = m[1], start = m[2], spec = m[3] ? SPEC_SOKO : '';
     const end = padSerial_(Number(start) + LOT_MAX - 1, start.length);
-    const sheetName = REPORT_PREFIX + prefix + start + '-' + end + (spec ? '_' + SPEC_SOKO : '');
+    const sheetName = REPORT_PREFIX + prefix + start + '-' + end + (spec ? '_' + SPEC_SOKO + (m[4] || '') : '');
     const kind = String(v[idx[0]][LC_KINDSIZE] || '');
     let first = v[idx[0]][LC_TIME];
     idx.forEach(function(i) { if (v[i][LC_TIME] instanceof Date && v[i][LC_TIME] < first) first = v[i][LC_TIME]; });
