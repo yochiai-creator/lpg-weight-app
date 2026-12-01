@@ -293,7 +293,7 @@
 <div class="sp-sub">読み込み中…</div></div>
 <script>window.SPLASH_T0 = Date.now();</script>
 <header>
-  <h1>LPG容器 質量入力 <span style="font-size:12px;font-weight:400;opacity:.7">v139（入力中のiPadがあっても、ほかの機種は入力できる）</span></h1>
+  <h1>LPG容器 質量入力 <span style="font-size:12px;font-weight:400;opacity:.7">v140（そろったロットをまとめて完了）</span></h1>
   <span class="user" id="workerBadge"></span>
   <span class="user" id="user"></span>
   <button id="btnHome" class="hidden" tabindex="-1">ロット一覧へ</button>
@@ -316,6 +316,15 @@
   <div class="cards scroll" id="activeLots"></div>
   <div class="row" style="margin-top:14px">
     <button class="btn big" id="btnStart" disabled>入力を始める</button>
+  </div>
+  <div id="fullWrap" class="hidden">
+    <h2>そろったロットをまとめて完了</h2>
+    <div class="card">
+      <div class="sub" style="margin-bottom:6px">全数（欠番を含む）そろったロットです。確かめたものにチェックを入れて完了にします（PDFを保存。メールは送りません）。ダブり・シール違いがあるロットは最初はチェックなし。</div>
+      <div class="bulk-list" id="fullList"></div>
+      <div class="row" style="margin-top:10px"><button class="btn" id="btnFullDone">チェックしたロットを完了</button></div>
+      <div class="msg" id="fullMsg"></div>
+    </div>
   </div>
 
   <h2>新しい組容器番号を登録（範囲を入れると100本ずつまとめて作成）</h2>
@@ -949,9 +958,87 @@
     if (!doneShown.length) dn.innerHTML = '<div class="sub">' + (S.done.length ? '送っていない完了ロットはありません' : 'まだありません') + '</div>';
     doneShown.forEach(function(l) { dn.appendChild(lotCard(l, true)); });
     if (bulkLots && bulkLots.length) renderBulk();
+    renderFull();
     $('btnStart').disabled = !S.lots.length || (S.workers.length > 0 && !worker());
     $('btnStart').textContent = S.workers.length && !worker() ? '入力者を選ぶと入力できます' : '入力を始める';
   }
+
+  // ---------- そろったロットをまとめて完了（v140） ----------
+  // 全数（欠番・修正を含む）そろった入力中ロット。別のiPadが入力中・このiPadに送れていない入力があるロットは出さない
+  const fullPick = {};   // 人が付け外ししたチェック { lotId: true/false }
+  let fullBusy = false;
+  function fullLots() {
+    return S.lots.filter(function(l) {
+      const c = countOf(l);
+      return c.filled + c.missing >= c.size && !lockedBy(l) && (!kindFilter || (l.kind || 'その他') === kindFilter) &&
+        !S.queue.some(function(q) { return q.lotId === l.lotId; });
+    });
+  }
+  function fullMarks(l) {
+    const d = l.dups ? Object.keys(l.dups).length : 0, se = l.seals ? Object.keys(l.seals).length : 0;
+    return { dups: d, seals: se, any: d + se > 0 };
+  }
+  function fullChecked() {
+    return Array.prototype.slice.call($('fullList').querySelectorAll('input:checked')).map(function(x) { return x.value; });
+  }
+  function fullUpdate() {
+    const n = fullChecked().length;
+    $('btnFullDone').textContent = 'チェックしたロットを完了（' + n + '）';
+    $('btnFullDone').disabled = fullBusy || !n;
+  }
+  function renderFull() {
+    if (fullBusy) return;
+    const lots = fullLots();
+    // 完了した結果の文が出ているあいだは、そろったロットが0になっても枠を残す
+    $('fullWrap').classList.toggle('hidden', !lots.length && !$('fullMsg').textContent);
+    const list = $('fullList'); list.innerHTML = '';
+    if (!lots.length) list.innerHTML = '<div class="sub">そろったロットはありません</div>';
+    groupByKind(lots).forEach(function(g) {
+      if (!kindFilter) { const h = document.createElement('div'); h.className = 'bk-kind'; h.textContent = g.kind; list.appendChild(h); }
+      g.lots.forEach(function(l) {
+        const c = countOf(l), mk = fullMarks(l);
+        const lab = document.createElement('label');
+        const cb = document.createElement('input'); cb.type = 'checkbox'; cb.value = l.lotId;
+        cb.checked = l.lotId in fullPick ? fullPick[l.lotId] : !mk.any;
+        cb.onchange = function() { fullPick[l.lotId] = cb.checked; fullUpdate(); };
+        const t = document.createElement('span');
+        t.textContent = (l.spec === SOKO ? '【底黒】' : '') + l.prefix + l.start + ' ～ ' + l.end;
+        const st = document.createElement('span'); st.className = 'bk-sent';
+        st.textContent = [c.missing ? '欠番・修正 ' + c.missing : '', mk.dups ? 'ダブり ' + mk.dups : '', mk.seals ? 'シール違い ' + mk.seals : ''].filter(function(x) { return x; }).join('・') || 'そろっています';
+        if (mk.any) st.style.color = 'var(--ng)';
+        lab.appendChild(cb); lab.appendChild(t); lab.appendChild(st);
+        list.appendChild(lab);
+      });
+    });
+    fullUpdate();
+  }
+  $('btnFullDone').onclick = function() {
+    const btn = this, ids = fullChecked();
+    if (!ids.length) return;
+    if (S.sendError) { $('fullMsg').className = 'msg err'; $('fullMsg').textContent = '保存に失敗している入力があります。送り終わってから完了してください'; return; }
+    if (!armed(btn, 'もう一度押すと ' + ids.length + 'ロットを完了')) {
+      $('fullMsg').className = 'msg'; $('fullMsg').textContent = ids.length + 'ロットを完了にします。よければもう一度押してください';
+      return;
+    }
+    fullBusy = true; btn.disabled = true;
+    const done = [], msg = $('fullMsg');
+    // 1ロットずつ順番に（PDFを作るので1本ずつ数秒かかる。途中で失敗したらそこで止める）
+    let chain = Promise.resolve();
+    ids.forEach(function(id, i) {
+      chain = chain.then(function() {
+        msg.className = 'msg'; msg.textContent = '完了にしています… ' + (i + 1) + ' / ' + ids.length + '（' + id + '）';
+        return call('completeLot', { lotId: id, devId: DEV_ID }).then(function() { done.push(id); delete fullPick[id]; });
+      });
+    });
+    chain.then(function() {
+      msg.className = 'msg ok'; msg.textContent = done.length + 'ロットを完了にしました（PDF保存）。メールは「検査表をまとめてメール送信」から送ってください';
+    }).catch(function(e) {
+      msg.className = 'msg err'; msg.textContent = done.length + 'ロット完了したところで止まりました: ' + errText(e);
+    }).then(function() {
+      fullBusy = false;
+      return loadHome();
+    });
+  };
 
   // 開始〜終了を 001〜100 区切りの100本単位に分けた各ロットの開始番号
   function lotBlocks(s, e) {

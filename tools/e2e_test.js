@@ -805,6 +805,32 @@ function check(name, ok, detail) {
     c.completeLot({ lotId: L.lotId, send: false, devId: 'devA' });
     check('完了すると外れる', !c.getClaims('devA')[L.lotId]);
   }
+  // ---- そろったロットをまとめて完了（v140）
+  {
+    const m = load(), c = m.ctx; c.setup();
+    const F1 = c.createLot({ prefix: 'FU', start: '00101', kind: '20kg' });
+    const F2 = c.createLot({ prefix: 'FU', start: '00201', kind: '20kg' });
+    const F3 = c.createLot({ prefix: 'FU', start: '00301', kind: '20kg' });
+    const fill = (L, n) => { for (let i = 0; i < n; i++) { const sn = String(Number(L.start) + i).padStart(5, '0'); if (i === 7) c.recordEntry({ lotId: L.lotId, serial: sn, missing: true }); else c.recordEntry({ lotId: L.lotId, serial: sn, mass: 16.7 }); } };
+    fill(F1, 100); fill(F2, 100); fill(F3, 99);
+    c.recordEntry({ lotId: F2.lotId, serial: '00210', mass: 16.8, overwrite: 'dup' });   // ダブりの印
+    const p9 = await browser.newPage({ viewport: { width: 820, height: 1180 } });
+    p9.on('pageerror', e => check('ページでJSエラーなし(まとめて完了)', false, e.message));
+    await p9.exposeFunction('__gas', (fn, arg) => {
+      try { const v = c[fn](JSON.parse(arg)); return JSON.stringify({ v: JSON.parse(JSON.stringify(v === undefined ? null : v)) }); }
+      catch (e) { return JSON.stringify({ err: e.message }); }
+    });
+    await p9.setContent(html); await p9.waitForTimeout(800);
+    const items = await p9.$$eval('#fullList label', ls => ls.map(x => ({ t: x.textContent, on: x.querySelector('input').checked })));
+    check('まとめて完了: 全数そろったロットだけ出る（99本のロットは出ない）', items.length === 2 && items.some(x => x.t.includes('FU00101')) && items.some(x => x.t.includes('FU00201')) && !items.some(x => x.t.includes('FU00301')), JSON.stringify(items));
+    check('まとめて完了: ダブりのあるロットは最初はチェックなし・欠番の数を出す', items.find(x => x.t.includes('FU00101')).on && items.find(x => x.t.includes('FU00101')).t.includes('欠番・修正 1') && !items.find(x => x.t.includes('FU00201')).on && items.find(x => x.t.includes('FU00201')).t.includes('ダブり 1'), JSON.stringify(items));
+    await p9.click('#btnFullDone'); await p9.waitForTimeout(200);
+    check('まとめて完了: 1回目の押しでは完了しない', c.findLot_(F1.lotId).status === '入力中' && (await p9.textContent('#btnFullDone')).includes('もう一度押すと 1ロット'));
+    await p9.click('#btnFullDone'); await p9.waitForTimeout(1200);
+    check('まとめて完了: 2回目でチェックしたロットだけ完了（メールは送らない）', c.findLot_(F1.lotId).status === '完了' && !!c.findLot_(F1.lotId).pdf && c.findLot_(F2.lotId).status === '入力中' && c.findLot_(F3.lotId).status === '入力中' && !global.MAILS.some(x => x.sub.includes('FU00101')), await p9.textContent('#fullMsg'));
+    check('まとめて完了: 結果を出し、一覧から消える', (await p9.textContent('#fullMsg')).includes('1ロットを完了') && !(await p9.$$eval('#fullList label', ls => ls.map(x => x.textContent))).some(t => t.includes('FU00101')));
+    await p9.close();
+  }
   // ---- 完了したロットを送らずに消す
   {
     const m = load(), c = m.ctx; c.setup();
