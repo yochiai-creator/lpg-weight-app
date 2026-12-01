@@ -293,7 +293,7 @@
 <div class="sp-sub">読み込み中…</div></div>
 <script>window.SPLASH_T0 = Date.now();</script>
 <header>
-  <h1>LPG容器 質量入力 <span style="font-size:12px;font-weight:400;opacity:.7">v138（月の最初の日の採番表を送れるように）</span></h1>
+  <h1>LPG容器 質量入力 <span style="font-size:12px;font-weight:400;opacity:.7">v139（入力中のiPadがあっても、ほかの機種は入力できる）</span></h1>
   <span class="user" id="workerBadge"></span>
   <span class="user" id="user"></span>
   <button id="btnHome" class="hidden" tabindex="-1">ロット一覧へ</button>
@@ -557,9 +557,10 @@
     return id;
   })();
   // 別のiPadが使用中なら { worker, device }
+  function claimKindKey(kind) { return '*' + (String(kind || '').trim() || 'その他'); }
   function lockedBy(l) {
-    const a = S.claims['*'];
-    if (l && a && !a.mine) return a;   // 別のiPadが入力中なら全部のロットが見るだけ
+    const a = l && S.claims[claimKindKey(l.kind)];
+    if (a && !a.mine) return a;   // 別のiPadがこの機種を入力中なら、この機種のロットは見るだけ（v139: ほかの機種は入力できる）
     const c = l && S.claims[l.lotId]; return c && !c.mine ? c : null;
   }
   function lockText(c) { return [c.worker, c.device].filter(function(x) { return x; }).join('・') || '別のiPad'; }
@@ -992,10 +993,10 @@
     }).then(function() { btn.disabled = false; });
   };
 
-  // 入力は1台だけ: 入力開始でこのiPadを入力中にする（別のiPadが入力中なら入れない）
+  // 入力は機種ごとに1台: 機種を選んで入力開始すると、このiPadをその機種の入力中にする（別のiPadがその機種を入力中なら入れない）
   $('btnStart').onclick = function() {
     const b = this; b.disabled = true;
-    call('claimInput', { devId: DEV_ID, worker: worker(), device: $('fDevice').value.trim() }).then(function(m) {
+    call('claimInput', { devId: DEV_ID, worker: worker(), device: $('fDevice').value.trim(), kind: kindFilter }).then(function(m) {
       b.disabled = false; S.claims = m || {}; showEntry();
     }).catch(function(e) {
       b.disabled = false;
@@ -1600,7 +1601,8 @@
     entry.clientId = DEV_ID + '-' + Date.now().toString(36) + '-' + (++seq);   // 端末をまたいでも重ならない（サーバーで二重送信を見分ける）
     entry.devId = DEV_ID;
     S.claims[entry.lotId] = { worker: entry.worker || '', device: entry.device || '', mine: true };
-    S.claims['*'] = { worker: entry.worker || '', device: entry.device || '', mine: true };
+    const el = lotById(entry.lotId);
+    if (el) S.claims[claimKindKey(el.kind)] = { worker: entry.worker || '', device: entry.device || '', mine: true };
     const key = entry.lotId + '|' + entry.serial;
     S.pending[key] = (S.pending[key] || 0) + 1;
     delete S.errors[key];

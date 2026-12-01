@@ -1035,7 +1035,7 @@ function recordOne_(payload) {
     // 古いID（6桁）で送られてきた容器番号は、ロットの桁数にそろえる（099070 → 99070）
     if (String(payload.serial).length > lot.start.length && /^0/.test(String(payload.serial))) payload.serial = String(payload.serial).slice(String(payload.serial).length - lot.start.length);
     if (lot.status !== STATUS_ACTIVE) throw new Error('このロットは完了済みです: ' + lot.lotId);
-    checkClaim_(lot.lotId, payload, true);
+    checkClaim_(lot.lotId, payload, true, lot.kind);
     const serial = String(payload.serial);
     const index = Number(serial) - Number(lot.start);
     if (!(index >= 0 && index < lotSize_(lot))) throw new Error('容器番号がロットの範囲外です: ' + serial);

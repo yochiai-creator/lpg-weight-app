@@ -756,9 +756,16 @@ function check(name, ok, detail) {
     check('使用中: 別のiPadからは入力できない（誰が入力中か出す）', err.includes('佐藤・iPad-2 が入力中') && c.getLot(L.lotId).entries['00102'] === undefined, err);
     check('使用中: 入力したiPadは続けて入力できる', c.recordEntry(Object.assign({ lotId: L.lotId, serial: '00102', mass: 16.8 }, A)).serial === '00102');
     let errAll = ''; try { c.recordEntry({ lotId: L2.lotId, serial: '00201', mass: 16.7, devId: 'devB' }); } catch (e) { errAll = e.message; }
-    check('入力は1台だけ: 別のiPadが入力中なら、別のロットにも入力できない', errAll.includes('ほかのiPadからは入力できません') && c.getLot(L2.lotId).entries['00201'] === undefined, errAll);
-    let errStart = ''; try { c.claimInput({ devId: 'devB', worker: '山田' }); } catch (e) { errStart = e.message; }
-    check('入力は1台だけ: 別のiPadは入力開始できない', errStart.includes('佐藤・iPad-2 が入力中です'), errStart);
+    check('入力は機種ごとに1台: 別のiPadが20kgを入力中なら、20kgの別のロットにも入力できない', errAll.includes('20kgを入力中のため') && c.getLot(L2.lotId).entries['00201'] === undefined, errAll);
+    const K50 = c.createLot({ prefix: 'LK', start: '00401', kind: '50kg' });
+    let err50 = ''; try { c.recordEntry({ lotId: K50.lotId, serial: '00401', mass: 34.5, devId: 'devB', worker: '山田' }); } catch (e) { err50 = e.message; }
+    check('入力は機種ごとに1台: 別のiPadが20kgを入力中でも、50kgは入力できる', !err50 && c.getLot(K50.lotId).entries['00401'] === 34.5, err50);
+    let err50A = ''; try { c.recordEntry(Object.assign({ lotId: K50.lotId, serial: '00402', mass: 34.5 }, A)); } catch (e) { err50A = e.message; }
+    check('入力は機種ごとに1台: 50kgを入力中のiPadがあれば、20kgのiPadも50kgは入力できない', err50A.includes('山田 が入力中のため') && c.getLot(K50.lotId).entries['00402'] === undefined, err50A);
+    let errStart = ''; try { c.claimInput({ devId: 'devB', worker: '山田', kind: '20kg' }); } catch (e) { errStart = e.message; }
+    check('入力は機種ごとに1台: 20kgを選んで入力開始すると、20kgを入力中のiPadがあれば断る', errStart.includes('佐藤・iPad-2 が20kgを入力中です'), errStart);
+    let errStart2 = ''; try { c.claimInput({ devId: 'devC', worker: '田中', kind: '10kg' }); c.claimInput({ devId: 'devC', worker: '田中' }); } catch (e) { errStart2 = e.message; }
+    check('入力は機種ごとに1台: ほかの機種・「すべて」なら入力開始できる', !errStart2, errStart2);
     check('使用中: 印が変わっても入力者と端末名が同じなら同じiPad', c.recordEntry({ lotId: L.lotId, serial: '00105', mass: 16.7, devId: 'devA2', worker: '佐藤', device: 'iPad-2' }).serial === '00105');
     const tryB = (fn, arg) => { try { c[fn](arg); return ''; } catch (e) { return e.message; } };
     check('使用中: 別のiPadからは消す・完了・機種変更・削除もできない',
@@ -767,8 +774,9 @@ function check(name, ok, detail) {
       tryB('changeLotKind', { lotId: L.lotId, kind: '50kg', devId: 'devB' }).includes('見るだけ') &&
       tryB('deleteLot', { lotId: L.lotId, devId: 'devB' }).includes('見るだけ') && c.findLot_(L.lotId).status === '入力中');
     const cl = c.getClaims('devB');
-    check('使用中の一覧: 自分のものと他のiPadのものを見分ける', cl[L.lotId] && !cl[L.lotId].mine && cl[L.lotId].worker === '佐藤' && cl['*'] && !cl['*'].mine && c.getClaims(A)['*'].mine);
+    check('使用中の一覧: 自分のものと他のiPadのものを見分ける', cl[L.lotId] && !cl[L.lotId].mine && cl[L.lotId].worker === '佐藤' && cl['*20kg'] && !cl['*20kg'].mine && c.getClaims(A)['*20kg'].mine && cl['*50kg'].mine);
     c.createLot({ prefix: 'LK', start: '00301', kind: '20kg' });
+    c.releaseLots({ devId: 'devB' });   // 50kgを入れたdevBはホームに戻った（画面は別のiPad）
     // 別のiPadの画面: 番号を入れても入力バーは開かず、見るだけと出る
     const p5 = await browser.newPage({ viewport: { width: 820, height: 1180 } });
     p5.on('pageerror', e => check('ページでJSエラーなし(使用中)', false, e.message));
@@ -777,17 +785,22 @@ function check(name, ok, detail) {
       catch (e) { return JSON.stringify({ err: e.message }); }
     });
     await p5.setContent(html); await p5.waitForTimeout(600);
-    check('使用中: ホームのカードに入力中と出て、完了・削除のボタンは出ない', (await p5.textContent('#activeLots')).includes('🔒 佐藤・iPad-2 が入力中') && (await p5.$$('#activeLots .card')).length === 3 && (await p5.$$eval('#activeLots .card', cs => cs.filter(x => x.textContent.includes('🔒')).map(x => x.querySelectorAll('button').length)))[0] === 0);
+    check('使用中: ホームのカードに入力中と出て、完了・削除のボタンは出ない', (await p5.textContent('#activeLots')).includes('🔒 佐藤・iPad-2 が入力中') && (await p5.$$('#activeLots .card')).length === 4 && (await p5.$$eval('#activeLots .card', cs => cs.filter(x => x.textContent.includes('🔒')).map(x => x.querySelectorAll('button').length)))[0] === 0);
     await p5.selectOption('#fWorker', '山田'); await p5.fill('#fDevice', 'iPad-1');
+    await p5.click('#kindFilter button:has-text("20kg")'); await p5.waitForTimeout(100);
     await p5.click('#btnStart'); await p5.waitForTimeout(300);
-    check('入力は1台だけ: 別のiPadが入力中なら入力画面に入れず、誰が入力中か出る', (await p5.textContent('#lotMsg')).includes('佐藤・iPad-2 が入力中です') && !(await p5.isVisible('#entry')), await p5.textContent('#lotMsg'));
-    check('入力は1台だけ: 全部のロットに🔒', (await p5.$$eval('#activeLots .card', cs => cs.every(x => x.textContent.includes('🔒')))));
+    check('入力は機種ごとに1台: 20kgを選んで入力開始すると、20kgを入力中のiPadがあれば入れず、誰が入力中か出る', (await p5.textContent('#lotMsg')).includes('佐藤・iPad-2 が20kgを入力中です') && !(await p5.isVisible('#entry')), await p5.textContent('#lotMsg'));
+    await p5.click('#kindFilter button:has-text("すべて")'); await p5.waitForTimeout(100);
+    const locks = await p5.$$eval('#activeLots .card', cs => cs.map(x => ({ t: x.textContent, l: x.textContent.includes('🔒') })));
+    check('入力は機種ごとに1台: 20kgのロットだけ🔒、50kgは🔒なし', locks.filter(x => x.l).length === 3 && locks.some(x => x.t.includes('00401') && !x.l), JSON.stringify(locks.map(x => x.l)));
+    await p5.click('#btnStart'); await p5.waitForTimeout(300);
+    check('入力は機種ごとに1台: 「すべて」なら入力画面に入れる', await p5.isVisible('#entry'));
     check('ロックは外せない（ボタンがなく、古い画面から呼んでも外れない）', !(await p5.$('.unlock')) && (() => { try { c.takeOverLot({ lotId: L.lotId, devId: 'devB' }); return false; } catch (e) { return e.message.includes('外せません'); } })());
     await p5.close();
     // ホームに戻る・完了・10分たつと外れる
     check('ホームに戻ると外れる', c.releaseLots(A) >= 1 && c.recordEntry({ lotId: L.lotId, serial: '00103', mass: 16.7, devId: 'devB' }).serial === '00103');
     const cache = c.CacheService.getScriptCache(), mm = JSON.parse(cache.get('LOT_CLAIMS'));
-    mm[L.lotId].at = mm['*'].at = Date.now() - 11 * 60 * 1000; cache.put('LOT_CLAIMS', JSON.stringify(mm));
+    mm[L.lotId].at = mm['*20kg'].at = Date.now() - 11 * 60 * 1000; cache.put('LOT_CLAIMS', JSON.stringify(mm));
     check('10分入力がなければ外れる', c.recordEntry(Object.assign({ lotId: L.lotId, serial: '00104', mass: 16.7 }, A)).serial === '00104');
     c.completeLot({ lotId: L.lotId, send: false, devId: 'devA' });
     check('完了すると外れる', !c.getClaims('devA')[L.lotId]);
