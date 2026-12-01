@@ -49,7 +49,8 @@
   .bar > div { height: 100%; background: var(--navy); }
   /* v141: 全数そろったら本数を緑に */
   .card.full .bar > div { background: var(--ok); }
-  .card.full .cnt { color: var(--ok); font-weight: 700; }
+  .card.full .cnt .cnt-num { color: var(--ok); font-weight: 700; }
+  .card .cnt .cnt-mark { font-weight: 700; }
   #gridCount.full { color: var(--ok); background: var(--okbg); border-radius: 6px; padding: 0 6px; font-weight: 700; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .btn { border: 0; border-radius: 10px; padding: 10px 16px; background: var(--navy); color: #fff; font-weight: 600; }
@@ -297,7 +298,7 @@
 <div class="sp-sub">読み込み中…</div></div>
 <script>window.SPLASH_T0 = Date.now();</script>
 <header>
-  <h1>LPG容器 質量入力 <span style="font-size:12px;font-weight:400;opacity:.7">v141（そろったら本数を緑に）</span></h1>
+  <h1>LPG容器 質量入力 <span style="font-size:12px;font-weight:400;opacity:.7">v142（そろったら本数を緑に・ダブりは赤のまま）</span></h1>
   <span class="user" id="workerBadge"></span>
   <span class="user" id="user"></span>
   <button id="btnHome" class="hidden" tabindex="-1">ロット一覧へ</button>
@@ -811,13 +812,16 @@
     div.querySelector('.bar > div').style.width = Math.round((c.filled + c.missing) / c.size * 100) + '%';
     const full = !done && c.filled + c.missing >= c.size;
     if (full) div.classList.add('full');
-    div.querySelector('.cnt').textContent = '入力 ' + c.filled + ' 本' + (c.missing ? '・欠番 ' + c.missing : '') + ' ／ ' + c.size + ' 本' +
-      (l.dups && Object.keys(l.dups).length ? '　ダブり ' + Object.keys(l.dups).length + '件' : '') +
-      (Object.keys(l.entries).some(function(k) { return l.entries[k] === REPAIR; }) ? '　修正 ' + Object.keys(l.entries).filter(function(k) { return l.entries[k] === REPAIR; }).length + '本' : '') +
-      (l.seals && Object.keys(l.seals).length ? '　シール違い ' + Object.keys(l.seals).length + '件' : '') +
-      (!done && c.filled + c.missing >= c.size ? '　✓ そろいました' : '') +
-      (done ? (l.sentAt ? '　送信済 ' + l.sentAt : (l.sentTo ? '　' + l.sentTo : '　未送信')) : '') +
-      '';
+    // 本数（そろうと緑）と印（ダブり・修正・シール違いは色を変えずに目立たせる）を分けて書く
+    const cnt = div.querySelector('.cnt');
+    const part = function(text, cls, color) { const e = document.createElement('span'); e.textContent = text; if (cls) e.className = cls; if (color) e.style.color = color; cnt.appendChild(e); };
+    part('入力 ' + c.filled + ' 本' + (c.missing ? '・欠番 ' + c.missing : '') + ' ／ ' + c.size + ' 本', 'cnt-num');
+    if (!done && c.filled + c.missing >= c.size) part('　✓ そろいました', 'cnt-num');
+    const nRep = Object.keys(l.entries).filter(function(k) { return l.entries[k] === REPAIR; }).length;
+    if (l.dups && Object.keys(l.dups).length) part('　ダブり ' + Object.keys(l.dups).length + '件', 'cnt-mark', 'var(--ng)');
+    if (nRep) part('　修正 ' + nRep + '本', 'cnt-mark', '#c77700');
+    if (l.seals && Object.keys(l.seals).length) part('　シール違い ' + Object.keys(l.seals).length + '件', 'cnt-mark', '#7a5bc4');
+    if (done) part(l.sentAt ? '　送信済 ' + l.sentAt : (l.sentTo ? '　' + l.sentTo : '　未送信'));
     const row = div.querySelector('.row');
     // 別のiPadが入力中のロットは見るだけ（完了・機種変更・削除のボタンを出さない）
     const lk = !done && lockedBy(l);
