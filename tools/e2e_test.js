@@ -542,6 +542,10 @@ function check(name, ok, detail) {
     c.makeSaibanPdf({ date: today });
     check('採番表: 作り直すと同じ日の行・PDFは置き換える', ssh.getLastRow() - 1 === 252 && global.PDFS.filter(p => p.endsWith('/採番表_' + today + '.pdf')).length === 1);
     check('採番表: 流れていない日は作らない', c.makeSaibanPdf({ date: '2000-01-01' }).count === 0);
+    { // 12/1: 月の最初の日。ファイルの行が全部その日の行（余りの行なし）でも作り直せる
+      ssh.maxR = ssh.getLastRow();
+      let err = ''; try { c.makeSaibanPdf({ date: today }); } catch (e) { err = e.message; }
+      check('採番表: 月のファイルがその日の行だけでも作り直せる（固定されていない行をすべて削除できないエラーにしない）', !err && ssh.getLastRow() - 1 === 252 && ssh.getRange(2, 1).getValues()[0][0] === today, err); }
     c.installNightlyTrigger(); c.installNightlyTrigger();
     const nt = global.TRIGGERS.filter(t => t.getHandlerFunction() === 'nightlyJob'), mt = global.TRIGGERS.filter(t => t.getHandlerFunction() === 'morningJob');
     check('毎晩の自動処理: 22時台の時間指定が1つだけ', nt.length === 1 && nt[0].o.hour === 22 && nt[0].o.tz === 'Asia/Tokyo');

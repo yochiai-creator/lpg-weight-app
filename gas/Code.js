@@ -131,6 +131,13 @@ function ensureSettingRows_() {
   }
 }
 
+// 行を消す。固定行（見出し）以外を全部消すことはスプレッドシートが許さないので、そのときは空の行を1つ足してから消す
+// （12/1: 月の最初の日の採番表を作り直すと、その月のファイルの行が全部その日の行で、送信がエラーになった）
+function deleteRowsSafe_(sh, start, n) {
+  if (sh.getMaxRows() - n <= sh.getFrozenRows()) sh.insertRowsAfter(sh.getMaxRows(), 1);
+  sh.deleteRows(start, n);
+}
+
 // ---------- シートを小さく保つ ----------
 // 成績表は A1:AF32 に収まる。外側の空の行・列を削ってセル数（1ファイル1000万セルまで）を節約する
 const TRIM_ROWS = 34, TRIM_COLS = 34;

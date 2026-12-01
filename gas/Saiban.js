@@ -189,7 +189,7 @@ function writeSaibanSheet_(date, rows) {
       if (days[i][0] !== date) continue;
       let j = i;
       while (j > 0 && days[j - 1][0] === date) j--;
-      sh.deleteRows(2 + j, i - j + 1);
+      deleteRowsSafe_(sh, 2 + j, i - j + 1);
       i = j;
     }
   }

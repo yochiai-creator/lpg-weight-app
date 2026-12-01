@@ -114,7 +114,7 @@ function archiveLogStep_() {
       dest.getRange(dest.getLastRow() + 1, 1, move.length, LOG_HEADERS.length).setValues(move.map(asWritable_));
       formatLogMass_(dest, dest.getLastRow() - move.length + 1, move.length);
       if (keep.length) log.getRange(from, 1, keep.length, LOG_HEADERS.length).setValues(keep.map(asWritable_));
-      log.deleteRows(from + keep.length, move.length);
+      deleteRowsSafe_(log, from + keep.length, move.length);
     }
     const next = from + keep.length;
     if (from + n - 1 >= last) {
