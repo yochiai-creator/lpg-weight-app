@@ -824,6 +824,8 @@ function check(name, ok, detail) {
     const items = await p9.$$eval('#fullList label', ls => ls.map(x => ({ t: x.textContent, on: x.querySelector('input').checked })));
     check('まとめて完了: 全数そろったロットだけ出る（99本のロットは出ない）', items.length === 2 && items.some(x => x.t.includes('FU00101')) && items.some(x => x.t.includes('FU00201')) && !items.some(x => x.t.includes('FU00301')), JSON.stringify(items));
     check('まとめて完了: ダブりのあるロットは最初はチェックなし・欠番の数を出す', items.find(x => x.t.includes('FU00101')).on && items.find(x => x.t.includes('FU00101')).t.includes('欠番・修正 1') && !items.find(x => x.t.includes('FU00201')).on && items.find(x => x.t.includes('FU00201')).t.includes('ダブり 1'), JSON.stringify(items));
+    const cardFull = await p9.$$eval('#activeLots .card', cs => cs.map(x => ({ t: x.querySelector('h3').textContent, full: x.classList.contains('full'), cnt: x.querySelector('.cnt').textContent })));
+    check('そろったら本数を緑に: そろったロットのカードだけ緑（99本は緑にしない）', cardFull.find(x => x.t.includes('FU00101')).full && cardFull.find(x => x.t.includes('FU00101')).cnt.includes('そろいました') && !cardFull.find(x => x.t.includes('FU00301')).full, JSON.stringify(cardFull));
     await p9.click('#btnFullDone'); await p9.waitForTimeout(200);
     check('まとめて完了: 1回目の押しでは完了しない', c.findLot_(F1.lotId).status === '入力中' && (await p9.textContent('#btnFullDone')).includes('もう一度押すと 1ロット'));
     await p9.click('#btnFullDone'); await p9.waitForTimeout(1200);
