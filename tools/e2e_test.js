@@ -544,7 +544,12 @@ function check(name, ok, detail) {
     const sss = global.ARCHIVES.find(x => x.name === 'LPG容器 採番表_' + d[0] + '-' + d[1]), ssh = sss && sss.getSheets()[0];
     const srows = ssh ? ssh.getRange(2, 1, ssh.getLastRow() - 1, 10).getValues() : [];
     check('採番表シート: 月ごとのスプレッドシート（採番表/年/）に1行1本で書き足す', ssh && ssh.getName() === '採番表' && srows.length === 252 && srows[0][0] === today && srows[0][1] === 1 && srows[0][2] === 'HXF' && srows[0][3] === order[0] && srows[250][1] === 251 && srows[250][3] === fixS && srows[250][8] === '' && srows[251][2] === 'HEP' && srows[251][4] === '50kg' && srows[251][1] === 1 && srows[251][5] === 598, JSON.stringify(srows[0]) + JSON.stringify(srows[250]));
-    check('採番表シート: 置き場所は 採番表/年 フォルダ', sss && sss.fo && sss.fo.parent.name === d[0] + '年' && sss.fo.parent.parent.name === '採番表');
+    check('採番表シート: 置き場所はPDFと同じ 採番表/年/月 フォルダ', sss && sss.fo && sss.fo.parent.name === d[1] + '月' && sss.fo.parent.parent.name === d[0] + '年' && sss.fo.parent.parent.parent.name === '採番表');
+    { // v144: 年フォルダ直下にある月の採番表（v143まで）は、1回だけ月フォルダへ移す
+      const yf = sss.fo.parent.parent, old = c.SpreadsheetApp.create('LPG容器 採番表_2026-09'); c.DriveApp.getFileById(old.getId()).moveTo(yf);
+      c.sharedProps_().deleteProperty('SAIBAN_SS_IN_MONTH');
+      const n = c.saibanSheetsToMonthFolders_();
+      check('採番表シート: 年フォルダ直下の月の採番表は月フォルダへ移す（1回だけ）', n === 1 && old.fo.parent.name === '09月' && old.fo.parent.parent === yf && c.saibanSheetsToMonthFolders_() === 0, n); }
     c.makeSaibanPdf({ date: today });
     check('採番表: 作り直すと同じ日の行・PDFは置き換える', ssh.getLastRow() - 1 === 252 && global.PDFS.filter(p => p.endsWith('/採番表_' + today + '.pdf')).length === 1);
     check('採番表: 流れていない日は作らない', c.makeSaibanPdf({ date: '2000-01-01' }).count === 0);

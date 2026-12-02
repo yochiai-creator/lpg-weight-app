@@ -16,6 +16,7 @@ function runMaintenance(opts) {
   }
   try { ensureMorningTrigger_(); } catch (e) { console.error('朝の自動処理の設定に失敗: ' + e.message); }
   try { mergeRootFolders_(); ensureFolderLayout_(); ensurePdfKindFolders_(); } catch (e) { console.error('フォルダの整理に失敗: ' + e.message); }
+  try { saibanSheetsToMonthFolders_(); } catch (e) { console.error('採番表を月フォルダへ移すのに失敗: ' + e.message); }
   try { fixPaddedLots_(); } catch (e) { console.error('ロット番号の修正に失敗: ' + e.message); }
   // 2026-09-29: 完了済みなのに「最近完了したロット」の削除ボタンで消えてしまった HEP59701 を1回だけ戻す
   try {

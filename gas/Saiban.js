@@ -154,8 +154,8 @@ function saibanFolder_(date) {
 const SAIBAN_SS_PREFIX = 'LPG容器 採番表_';
 const SAIBAN_HEADERS = ['作業日', '流れた順番', '容器記号', '容器番号', '容器区分', 'グループNo', '入力時刻', '入力者', '備考', 'ロットID'];
 
-// 一覧のスプレッドシートは月ごと（key = 'yyyy-MM'）。「採番表 / 2026年 / LPG容器 採番表_2026-10」
-// （v69より前は年ごと 'yyyy' で「採番表」直下。そのファイルはそのまま残る）
+// 一覧のスプレッドシートは月ごと（key = 'yyyy-MM'）。v144から PDF と同じ月フォルダ「採番表 / 2026年 / 12月 / LPG容器 採番表_2026-12」
+// （v143までは「採番表 / 2026年」直下。v69より前は年ごと 'yyyy' で「採番表」直下。そのファイルはそのまま残る）
 function saibanSheet_(key) {
   const props = sharedProps_();
   let ids = {};
@@ -164,8 +164,14 @@ function saibanSheet_(key) {
     try { return SpreadsheetApp.openById(ids[key]).getSheets()[0]; } catch (e) { /* 消されていたら作り直す */ }
   }
   const base = childFolder_(getPdfFolder_(), SAIBAN_FOLDER);
-  const folder = /^\d{4}-\d{2}$/.test(key) ? childFolder_(base, key.slice(0, 4) + '年') : base;
-  const found = findSpreadsheetIn_(folder, SAIBAN_SS_PREFIX + key);
+  const monthly = /^\d{4}-\d{2}$/.test(key);
+  const folder = monthly ? saibanFolder_(key + '-01') : base;
+  let found = findSpreadsheetIn_(folder, SAIBAN_SS_PREFIX + key);
+  if (!found && monthly) {
+    // v143までの置き場所（年フォルダ直下）にあれば月フォルダへ移して使う
+    found = findSpreadsheetIn_(childFolder_(base, key.slice(0, 4) + '年'), SAIBAN_SS_PREFIX + key);
+    if (found) { try { DriveApp.getFileById(found.getId()).moveTo(folder); } catch (e) { /* 移せなくても使える */ } }
+  }
   if (found) { ids[key] = found.getId(); props.setProperty('SAIBAN_SS_IDS', JSON.stringify(ids)); return found.getSheets()[0]; }
   const ss = SpreadsheetApp.create(SAIBAN_SS_PREFIX + key);
   try { ss.setSpreadsheetTimeZone('Asia/Tokyo'); } catch (e) { /* 無視 */ }
@@ -177,6 +183,29 @@ function saibanSheet_(key) {
   ids[key] = ss.getId();
   props.setProperty('SAIBAN_SS_IDS', JSON.stringify(ids));
   return sh;
+}
+
+// v144: 月ごとの採番表スプレッドシートを、PDFと同じ月フォルダ（採番表/2026年/12月）に1回だけ移す（年フォルダ直下にあるもの）
+function saibanSheetsToMonthFolders_() {
+  const props = sharedProps_();
+  if (props.getProperty('SAIBAN_SS_IN_MONTH') === '1') return 0;
+  const base = childFolder_(getPdfFolder_(), SAIBAN_FOLDER);
+  let moved = 0;
+  const years = base.getFolders();
+  while (years.hasNext()) {
+    const y = years.next();
+    if (!/^\d{4}年$/.test(y.getName())) continue;
+    const files = y.getFiles(), list = [];
+    while (files.hasNext()) list.push(files.next());
+    list.forEach(function(f) {
+      const m = String(f.getName()).match(/^LPG容器 採番表_(\d{4})-(\d{2})$/);
+      if (!m) return;
+      f.moveTo(saibanFolder_(m[1] + '-' + m[2] + '-01'));
+      moved++;
+    });
+  }
+  props.setProperty('SAIBAN_SS_IN_MONTH', '1');
+  return moved;
 }
 
 // その日の行を書き直す（前に書いた同じ日の行は消してから書き足し、日付・順番で並べ直す）
