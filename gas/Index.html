@@ -298,7 +298,7 @@
 <div class="sp-sub">読み込み中…</div></div>
 <script>window.SPLASH_T0 = Date.now();</script>
 <header>
-  <h1>LPG容器 質量入力 <span style="font-size:12px;font-weight:400;opacity:.7">v142（そろったら本数を緑に・ダブりは赤のまま）</span></h1>
+  <h1>LPG容器 質量入力 <span style="font-size:12px;font-weight:400;opacity:.7">v143（入力を消すは2回押し）</span></h1>
   <span class="user" id="workerBadge"></span>
   <span class="user" id="user"></span>
   <button id="btnHome" class="hidden" tabindex="-1">ロット一覧へ</button>
@@ -1993,13 +1993,27 @@
       resetEntry('消しました: ' + label(lot, serial) + ' → 次の容器番号', 'ok');
     }).catch(function(e) { setNotice(errText(e), 'err'); beep(false); render(); });
   }
+  // 消すのは2回押し（v143: 12/1 HEP90170 訂正のあとに「消す」を押して、前の値ごと消えた）。
+  // 1回目は何を消すか（今の値）と、直前の訂正だけ戻すなら＊キーだと出す
+  function armClear(btn) {
+    const lot = S.target.lot, serial = S.target.serial, v = lot.entries[serial], key = lot.lotId + '|' + serial;
+    // 別の容器で1回押したあとなら、この容器では1回目からやり直す
+    if (btn._armT && btn._armKey !== key) { btn._armT = 0; btn.innerHTML = btn._orig; }
+    btn._armKey = key;
+    if (armed(btn, 'もう一度押すと消す')) return true;
+    const shown = v === undefined ? '' : (v === MISSING || v === REPAIR || v === CIRCLE ? v : 'W' + Number(v).toFixed(1));
+    setNotice(label(lot, serial) + (shown ? '（' + shown + '）' : '') + ' の入力を全部消して空に戻します。よければもう一度押してください' +
+      '（直前の訂正だけ取り消して前の値に戻すなら ＊キー）', 'warn');
+    beep(false); render();
+    return false;
+  }
   $('btnDel').onclick = function() {
     this.blur();
-    if (S.confirmDup && S.target) clearEntryOf(S.target.lot, S.target.serial);
+    if (S.confirmDup && S.target && armClear(this)) clearEntryOf(S.target.lot, S.target.serial);
   };
   $('btnClear').onclick = function() {
     this.blur();
-    if (S.stage === 'mass' && S.target) clearEntryOf(S.target.lot, S.target.serial);
+    if (S.stage === 'mass' && S.target && armClear(this)) clearEntryOf(S.target.lot, S.target.serial);
   };
 
   // 製造年月OKがまだ（必須にしているとき）

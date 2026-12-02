@@ -220,6 +220,8 @@ function check(name, ok, detail) {
   await page.click('#grid .cell[data-serial="37090"]'); await page.waitForTimeout(150);
   await page.screenshot({ path: path.join(__dirname, 'out', 'clear.png') });
   check('入力済みのマスをタップすると「この入力を消す」が出る', hasBefore && await page.isVisible('#btnClear'));
+  await page.click('#btnClear'); await page.waitForTimeout(200);
+  check('入力を消す: 1回目では消さず、何を消すか出す', (await page.textContent('#notice')).includes('全部消して空に戻します') && (await page.textContent('#btnClear')).includes('もう一度押すと消す'));
   await page.click('#btnClear'); await page.waitForTimeout(400);
   check('消すとマスが空に戻る', ctx.getBootstrap().lots.find(l => l.lotId === 'HEP37001').entries['37090'] === undefined && !(await page.textContent('#grid .cell[data-serial="37090"]')).includes('W'));
   const hepSh = ss.getSheetByName('成績表_HEP37001-37100');
@@ -227,7 +229,11 @@ function check(name, ok, detail) {
   const cl = ss.getSheetByName('入力記録').getRange(2, 1, ss.getSheetByName('入力記録').getLastRow() - 1, 18).getValues().filter(r => r[4] === 'HEP37090');
   check('消した記録は「取消」で残る', cl.length >= 1 && cl.every(r => r[13] === '取消'));
 
+  await page.click('#grid .cell[data-serial="37068"]'); await page.waitForTimeout(150);
+  await page.click('#btnClear'); await page.waitForTimeout(100);
   await page.click('#grid .cell[data-serial="37069"]'); await page.waitForTimeout(150);
+  await page.click('#btnClear'); await page.waitForTimeout(300);
+  check('入力を消す: 別のマスで1回押したあとでも、1回では消さない', ctx.getBootstrap().lots.find(l => l.lotId === 'HEP37001').entries['37069'] !== undefined && ctx.getBootstrap().lots.find(l => l.lotId === 'HEP37001').entries['37068'] !== undefined);
   await page.click('#btnClear'); await page.waitForTimeout(400);
   check('修正（品質不良）も消せる', ctx.getBootstrap().lots.find(l => l.lotId === 'HEP37001').entries['37069'] === undefined);
   // ---- タブレット縦向き: 上に表・下に入力
