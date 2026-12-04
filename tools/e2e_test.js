@@ -372,6 +372,7 @@ function check(name, ok, detail) {
     check('まとめて送信: 送った日の採番表は出さない', !(await page.textContent('#bulkDays')).includes('送信済'), await page.textContent('#bulkDays'));
     await page.check('#showSentDays');
     check('まとめて送信: 「送った日も表示」で送信済の日が出る', /\d+\/\d+（.）\d+本/.test(await page.textContent('#bulkDays')) && (await page.textContent('#bulkDays')).includes('送信済'), await page.textContent('#bulkDays'));
+    check('まとめて送信: 今日の採番表の本数には一覧を読んだ時刻（○:○○ 時点）を付ける', /\d+本（\d{1,2}:\d\d 時点）/.test(await page.textContent('#bulkDays')), await page.textContent('#bulkDays'));
     // 採番表だけ送る: ロットを外して日だけ選ぶ
     await page.$$eval('#bulkList input', xs => xs.forEach(x => { x.checked = false; }));
     await page.check('#bulkDays input');

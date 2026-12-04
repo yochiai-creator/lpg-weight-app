@@ -298,7 +298,7 @@
 <div class="sp-sub">読み込み中…</div></div>
 <script>window.SPLASH_T0 = Date.now();</script>
 <header>
-  <h1>LPG容器 質量入力 <span style="font-size:12px;font-weight:400;opacity:.7">v144（採番表のスプレッドシートは月フォルダに）</span></h1>
+  <h1>LPG容器 質量入力 <span style="font-size:12px;font-weight:400;opacity:.7">v145（今日の採番の本数に時点を付ける）</span></h1>
   <span class="user" id="workerBadge"></span>
   <span class="user" id="user"></span>
   <button id="btnHome" class="hidden" tabindex="-1">ロット一覧へ</button>
@@ -1137,6 +1137,7 @@
     return Array.prototype.slice.call($('bulkList').querySelectorAll('input:checked')).map(function(x) { return x.value; });
   }
   var bulkDays = [];
+  var bulkDaysAt = null;   // v145: 採番表の日の一覧を読んだ時刻（今日の本数はこの時点まで）
   function bulkDaysChecked() {
     return Array.prototype.slice.call($('bulkDays').querySelectorAll('input:checked')).map(function(x) { return x.value; });
   }
@@ -1158,6 +1159,9 @@
       const cb = document.createElement('input'); cb.type = 'checkbox'; cb.value = x.date; cb.checked = !x.sent; cb.onchange = bulkUpdate;
       const p = x.date.split('-'), dt = new Date(+p[0], +p[1] - 1, +p[2]);
       const t = document.createElement('span'); t.textContent = (+p[1]) + '/' + (+p[2]) + '（' + wd[dt.getDay()] + '）' + x.count + '本';
+      // 今日の分はまだ増えるので、一覧を読んだ時刻を付ける（例「419本（11:14 時点）」）
+      const now = new Date(), isToday = +p[0] === now.getFullYear() && +p[1] === now.getMonth() + 1 && +p[2] === now.getDate();
+      if (isToday && bulkDaysAt) t.textContent += '（' + bulkDaysAt.getHours() + ':' + ('0' + bulkDaysAt.getMinutes()).slice(-2) + ' 時点）';
       const st = document.createElement('span'); st.className = 'bk-sent'; st.textContent = x.sent ? '送信済' : '未送信';
       if (!x.sent) st.style.color = 'var(--ng)';
       lab.appendChild(cb); lab.appendChild(t); lab.appendChild(st);
@@ -1187,7 +1191,7 @@
   function loadBulk() {
     const b = $('btnBulkLoad'); b.disabled = true;
     return Promise.all([callRead('listDoneLots'), callRead('listSaibanDays')]).then(function(r) {
-      b.disabled = false; b.textContent = '一覧を更新'; bulkLots = r[0]; bulkDays = r[1] || []; renderBulkDays(); renderBulk();
+      b.disabled = false; b.textContent = '一覧を更新'; bulkLots = r[0]; bulkDays = r[1] || []; bulkDaysAt = new Date(); renderBulkDays(); renderBulk();
     })
       .catch(function(e) { b.disabled = false; $('bulkMsg').className = 'msg err'; $('bulkMsg').textContent = errText(e) + '（時間をおいて「完了したロットを表示」をもう一度押してください）'; });
   }
