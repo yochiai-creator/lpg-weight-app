@@ -351,6 +351,37 @@ function check(name, ok, detail) {
     check('シートを消したロットの再送信は保存済みPDFを送る', global.MAILS.length === before + 1 && r.pdfUrl.includes('drive.google.com') && !ss.getSheetByName('成績表_HEP36001-36100') && global.MAILS[before].att[0] === '成績表_HEP36001-36100.pdf'); }
   { const t = ss.getSheetByName('書式_成績表'); check('書式シートの余った行・列を削る', t.getMaxRows() <= 34 && t.getMaxColumns() <= 34, t.getMaxRows() + 'x' + t.getMaxColumns()); }
   await page.click('#btnHome'); await page.waitForTimeout(300);
+  // ---- v146: 底黒を写真で取り込む（AIの読み取りはここでは作り物の結果を返す）
+  {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    const photo = { name: 'soko.png', mimeType: 'image/png', buffer: png };
+    const realFetch = ctx.UrlFetchApp; let sent = null;
+    const rows = []; for (let i = 0; i < 100; i++) { const n = String(901 + i).slice(-3); rows.push({ number: i === 99 ? '000' : n, mark: n === '950' ? 'blank' : n === '960' ? 'missing' : n === '970' ? 'unclear' : 'circle' }); }
+    ctx.UrlFetchApp = { fetch: (url, o) => { sent = { url, o }; return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: JSON.stringify({ prefix: 'hep', start: '81901', end: '2000', rows, note: '' }) }] }) }; } };
+    await page.setInputFiles('#fSokoPhoto', photo); await page.waitForTimeout(800);
+    check('底黒の写真: キーがないときは設定してもらうよう出す', (await page.textContent('#sokoMsg')).includes('ANTHROPIC_API_KEY') && sent === null);
+    ctx.PropertiesService.getScriptProperties().setProperty('ANTHROPIC_API_KEY', 'test-key');
+    await page.setInputFiles('#fSokoPhoto', photo); await page.waitForTimeout(1200);
+    const body = sent && JSON.parse(sent.o.payload);
+    check('底黒の写真: Claude に画像を送る（モデル・キー・形式）', !!body && sent.url === 'https://api.anthropic.com/v1/messages' && body.model === 'claude-opus-5-5' && sent.o.headers['x-api-key'] === 'test-key' &&
+      body.messages[0].content[0].type === 'image' && body.messages[0].content[0].source.data.length > 50 && body.output_config.format.type === 'json_schema');
+    check('底黒の写真: 番号を全桁にそろえ、容器区分は同じ記号のロットから', await page.inputValue('#sPrefix') === 'HEP' && await page.inputValue('#sStart') === '81901' && await page.inputValue('#sEnd') === '82000' && await page.inputValue('#sKind') === '50kg',
+      [await page.inputValue('#sPrefix'), await page.inputValue('#sStart'), await page.inputValue('#sEnd'), await page.inputValue('#sKind')].join(','));
+    check('底黒の写真: マス100個と本数（？は直すよう出す）', await page.locator('#sokoGrid button').count() === 100 && (await page.textContent('#sokoSum')).includes('〇 97本・空欄 1本・欠番 1本・？ 1本'), await page.textContent('#sokoSum'));
+    await page.click('#btnSokoImport'); await page.waitForTimeout(200);
+    check('底黒の写真: ？が残っていると取り込まない', (await page.textContent('#sokoMsg')).includes('「？」が 1 マス'));
+    await page.locator('#sokoGrid button').nth(69).click(); await page.waitForTimeout(100);
+    check('底黒の写真: タップで直せる（？→〇）', (await page.textContent('#sokoSum')).startsWith('〇 98本・空欄 1本・欠番 1本 ／ 100本'), await page.textContent('#sokoSum'));
+    await page.click('#btnSokoImport'); await page.waitForTimeout(200);
+    check('底黒の写真: 1回目は何を入れるか出すだけ', (await page.textContent('#sokoMsg')).includes('〇 98本・欠番 1本 を入れます') && !ctx.readLots_().some(l => l.lotId === 'HEP81901-底黒'));
+    await page.click('#btnSokoImport'); await page.waitForTimeout(2500);
+    const lg = ss.getSheetByName('入力記録'), recs = lg.getRange(2, 1, lg.getLastRow() - 1, 18).getValues().filter(r => r[2] === 'HEP81901-底黒');
+    check('底黒の写真: 底黒ロットを作って〇98本・欠番1本を入れる', (await page.textContent('#sokoMsg')).includes('取り込みました: HEP81901-底黒（99本）') &&
+      recs.length === 99 && recs.filter(r => r[8] === '底黒').length === 98 && recs.filter(r => r[8] === '欠番').length === 1 && !recs.some(r => String(r[4]) === 'HEP81950'), (await page.textContent('#sokoMsg')) + ' ' + recs.length);
+    const lot = ctx.readLots_().find(l => l.lotId === 'HEP81901-底黒');
+    check('底黒の写真: ロットは入力中のまま（完了は人が押す）・容器区分50kg', lot && lot.status === '入力中' && lot.kind === '50kg' && lot.spec === '底黒');
+    ctx.UrlFetchApp = realFetch;
+  }
   // ---- 検査表をまとめてメール送信（ホーム画面）
   {
     ctx.completeLot({ lotId: 'HEP37001' });

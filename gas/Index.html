@@ -62,7 +62,16 @@
   label { font-size: 12px; color: var(--muted); display: block; margin-bottom: 4px; }
   input, select { width: 100%; font-size: 18px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: #fbfcff; }
   .msg { margin-top: 10px; font-size: 14px; }
+  .soko-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-auto-flow: column; grid-template-rows: repeat(20, auto); gap: 2px 6px; font-size: 13px; }
+  .soko-grid button { display: flex; justify-content: space-between; padding: 2px 6px; border: 1px solid var(--line); border-radius: 4px; background: #fff; font: inherit; cursor: pointer; }
+  .soko-grid button .m { font-weight: 700; min-width: 2.5em; text-align: right; }
+  .soko-grid button.circle .m { color: var(--ok); }
+  .soko-grid button.blank { background: #f3f3f3; color: #888; }
+  .soko-grid button.missing .m { color: var(--ng); }
+  .soko-grid button.unclear { background: #fff3b0; border-color: #e0b400; }
   .msg.err { color: var(--ng); }
+  .msg.ok { color: var(--ok); font-weight: 700; }
+  .msg.warn { color: #c77700; font-weight: 700; }
 
   /* 入力画面 */
   .input-layout { display: grid; grid-template-columns: minmax(340px, 420px) 1fr; gap: 16px; }
@@ -298,7 +307,7 @@
 <div class="sp-sub">読み込み中…</div></div>
 <script>window.SPLASH_T0 = Date.now();</script>
 <header>
-  <h1>LPG容器 質量入力 <span style="font-size:12px;font-weight:400;opacity:.7">v145（今日の採番の本数に時点を付ける）</span></h1>
+  <h1>LPG容器 質量入力 <span style="font-size:12px;font-weight:400;opacity:.7">v146（底黒を写真で取り込む）</span></h1>
   <span class="user" id="workerBadge"></span>
   <span class="user" id="user"></span>
   <button id="btnHome" class="hidden" tabindex="-1">ロット一覧へ</button>
@@ -366,6 +375,36 @@
     <div class="hidden" id="recoverBox" style="margin-top:10px;padding:12px;border:2px solid var(--ng);border-radius:10px;background:#fff4f2">
       <div id="recoverMsg" style="font-weight:700;color:var(--ng)"></div>
       <div class="row" style="margin-top:8px"><button class="btn" id="btnRecoverSend" type="button">残っていた入力を送る</button><button class="btn sec" id="btnRecoverDrop" type="button">送らずに消す</button></div>
+    </div>
+  </div>
+
+  <h2>底黒を写真で取り込む <span class="sub" style="font-size:13px;font-weight:400">（〇を付けた紙の成績表）</span></h2>
+  <div class="card" id="sokoCard">
+    <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
+      <label class="btn" id="btnSokoPhoto" style="cursor:pointer">📷 写真を撮る・選ぶ<input id="fSokoPhoto" type="file" accept="image/*" style="display:none"></label>
+      <span class="sub">紙全体がまっすぐ写るように撮ってください。AIが組容器番号と〇を読みます（30秒ほど）</span>
+    </div>
+    <div class="msg" id="sokoMsg"></div>
+    <div class="hidden" id="sokoBox" style="margin-top:10px">
+      <div class="row" style="gap:12px;align-items:flex-start;flex-wrap:wrap">
+        <img id="sokoImg" alt="" style="max-width:260px;max-height:360px;border:1px solid var(--line);border-radius:8px">
+        <div style="flex:1;min-width:300px">
+          <form class="lot" onsubmit="return false" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+            <div><label>記号</label><input id="sPrefix" autocomplete="off" autocapitalize="characters"></div>
+            <div><label>開始</label><input id="sStart" inputmode="numeric" autocomplete="off"></div>
+            <div><label>終了</label><input id="sEnd" inputmode="numeric" autocomplete="off"></div>
+            <div><label>容器区分</label><select id="sKind"></select></div>
+          </form>
+          <div class="sub" style="margin:6px 0">マスをタップすると 〇 → 空欄 → 欠番 → 〇 と変わります。黄色の「？」はAIが読めなかったマスです。写真と見比べて直してください</div>
+          <div id="sokoGrid" class="soko-grid"></div>
+          <div id="sokoSum" style="margin-top:6px;font-weight:700"></div>
+          <div id="sokoNote" class="sub" style="margin-top:4px"></div>
+          <div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap">
+            <button class="btn" id="btnSokoImport" type="button">底黒ロットを作って〇を入れる</button>
+            <button class="btn sec" id="btnSokoCancel" type="button">やめる</button>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -1088,6 +1127,119 @@
       return loadHome();
     }).catch(function(e) {
       $('lotMsg').className = 'msg err'; $('lotMsg').textContent = errText(e);
+    }).then(function() { btn.disabled = false; });
+  };
+
+  // ---------- v146: 底黒を写真で取り込む ----------
+  let soko = null;   // { cells: [{ serial, mark }], existing }
+  const SOKO_MARK = { circle: CIRCLE, blank: '空', missing: MISSING, unclear: '？' };
+  // 写真は長い辺1600pxのJPEGに縮めて送る（そのままだと数MBで送れない・遅い）
+  function shrinkPhoto(file) {
+    return new Promise(function(resolve, reject) {
+      const url = URL.createObjectURL(file), img = new Image();
+      img.onload = function() {
+        const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        resolve(c.toDataURL('image/jpeg', 0.85));
+      };
+      img.onerror = function() { URL.revokeObjectURL(url); reject(new Error('写真を開けませんでした')); };
+      img.src = url;
+    });
+  }
+  function sokoMsg(text, kind) { $('sokoMsg').className = 'msg' + (kind ? ' ' + kind : ''); $('sokoMsg').textContent = text; }
+  function renderSoko() {
+    const g = $('sokoGrid'); g.innerHTML = '';
+    const n = { circle: 0, blank: 0, missing: 0, unclear: 0 };
+    soko.cells.forEach(function(c, i) {
+      n[c.mark]++;
+      const b = document.createElement('button'); b.type = 'button'; b.className = c.mark;
+      b.innerHTML = '<span>' + c.serial.slice(-3) + '</span><span class="m">' + SOKO_MARK[c.mark] + '</span>';
+      b.onclick = function() { c.mark = c.mark === 'circle' ? 'blank' : c.mark === 'blank' ? 'missing' : 'circle'; renderSoko(); };
+      g.appendChild(b);
+    });
+    $('sokoSum').textContent = '〇 ' + n.circle + '本' + (n.blank ? '・空欄 ' + n.blank + '本' : '') + (n.missing ? '・欠番 ' + n.missing + '本' : '') +
+      (n.unclear ? '・？ ' + n.unclear + '本（直してください）' : '') + ' ／ ' + soko.cells.length + '本';
+    $('sokoSum').style.color = n.unclear ? 'var(--ng)' : '';
+  }
+  // 番号を直したらマスを作り直す（読めた印は下3桁で引き継ぐ）
+  function sokoRange() {
+    const st = $('sStart').value.replace(/\D/g, ''), en = $('sEnd').value.replace(/\D/g, '');
+    if (!/^\d{3,8}$/.test(st) || !/^\d{3,8}$/.test(en) || +en < +st || +en - +st >= 100) return;
+    const old = {}; soko.cells.forEach(function(c) { old[c.serial.slice(-3)] = c.mark; });
+    soko.cells = [];
+    for (let n = +st; n <= +en; n++) { const sr = pad(n, st.length); soko.cells.push({ serial: sr, mark: old[sr.slice(-3)] || 'unclear' }); }
+    renderSoko();
+  }
+  ['sStart', 'sEnd'].forEach(function(id) { $(id).addEventListener('change', sokoRange); });
+  $('fSokoPhoto').addEventListener('change', function() {
+    const f = this.files && this.files[0]; this.value = '';
+    if (!f) return;
+    $('sokoBox').classList.add('hidden');
+    sokoMsg('写真を読み取っています…（30秒ほどかかります）');
+    $('btnSokoPhoto').style.opacity = .5;
+    shrinkPhoto(f).then(function(dataUrl) {
+      $('sokoImg').src = dataUrl;
+      return call('readSokoPhoto', { data: dataUrl.split(',')[1], mime: 'image/jpeg' });
+    }).then(function(r) {
+      soko = r;
+      $('sPrefix').value = r.prefix; $('sStart').value = r.start; $('sEnd').value = r.end;
+      const kinds = Array.prototype.map.call($('fKind').options, function(o) { return o.value; });
+      $('sKind').innerHTML = '<option value="">選んでください</option>' + kinds.map(function(k) { return '<option' + (k === r.kind ? ' selected' : '') + '>' + k + '</option>'; }).join('');
+      $('sokoNote').textContent = (r.existing ? '※ この番号の底黒 ' + r.existing + ' が入力中です（取り込むとそのロットに〇を足します）。' : '') + (r.note ? 'AIのメモ: ' + r.note : '');
+      $('sokoBox').classList.remove('hidden');
+      renderSoko();
+      sokoMsg(r.cells.length ? '読み取りました。写真と見比べて、番号と〇を確かめてください' : '組容器番号を読み取れませんでした。記号・開始・終了を入れてください', r.cells.length ? '' : 'err');
+    }).catch(function(e) { sokoMsg(errText(e), 'err'); })
+      .then(function() { $('btnSokoPhoto').style.opacity = ''; });
+  });
+  $('btnSokoCancel').onclick = function() { soko = null; $('sokoBox').classList.add('hidden'); sokoMsg(''); };
+  $('btnSokoImport').onclick = function() {
+    const btn = this;
+    if (!soko || !soko.cells.length) return;
+    const unclear = soko.cells.filter(function(c) { return c.mark === 'unclear'; }).length;
+    if (unclear) return sokoMsg('黄色の「？」が ' + unclear + ' マスあります。写真を見て 〇・空欄・欠番 のどれかにしてください', 'err');
+    if (!$('sKind').value) return sokoMsg('容器区分を選んでください', 'err');
+    const prefix = $('sPrefix').value.trim().toUpperCase(), start = soko.cells[0].serial, end = soko.cells[soko.cells.length - 1].serial;
+    const marks = soko.cells.filter(function(c) { return c.mark !== 'blank'; });
+    if (!marks.length) return sokoMsg('〇も欠番もありません', 'err');
+    if (!armed(btn, 'もう一度押すと取り込む')) {
+      sokoMsg('【底黒】' + prefix + start + '〜' + end + '（' + $('sKind').value + '）' + (soko.existing ? 'に' : 'を作って') + '、〇 ' +
+        marks.filter(function(c) { return c.mark === 'circle'; }).length + '本' +
+        (marks.some(function(c) { return c.mark === 'missing'; }) ? '・欠番 ' + marks.filter(function(c) { return c.mark === 'missing'; }).length + '本' : '') +
+        ' を入れます。よければもう一度押してください', 'warn');
+      return;
+    }
+    btn.disabled = true;
+    sokoMsg('取り込み中…');
+    const made = soko.existing ? Promise.resolve({ lotId: soko.existing })
+      : call('createLot', { prefix: prefix, start: start, end: end, kind: $('sKind').value, spec: SOKO });
+    let lotId = '';
+    made.then(function(lot) {
+      lotId = lot.lotId;
+      const list = marks.map(function(c) {
+        return { lotId: lotId, serial: c.serial, mass: null, missing: c.mark === 'missing', worker: worker(), device: $('fDevice').value.trim(),
+          clientId: DEV_ID + '-' + Date.now().toString(36) + '-' + (++seq) };
+      });
+      // 25本ずつ送る（1回の保存が長くならないように）
+      let p = Promise.resolve(), done = 0;
+      for (let i = 0; i < list.length; i += 25) (function(part) {
+        p = p.then(function() { return call('recordEntries', part); }).then(function(r) {
+          done += r.results.length;
+          sokoMsg('取り込み中… ' + done + ' / ' + list.length);
+          if (r.error) throw new Error(r.error + '（' + done + '本まで入れました）');
+        });
+      })(list.slice(i, i + 25));
+      return p.then(function() { return done; });
+    }).then(function(done) {
+      sokoMsg('取り込みました: ' + lotId + '（' + done + '本）。入力中のロットで中身を確かめてから「完了」を押してください', 'ok');
+      soko = null; $('sokoBox').classList.add('hidden');
+      return loadHome();
+    }).catch(function(e) {
+      sokoMsg(errText(e) + (lotId ? '（ロット ' + lotId + ' はできています。もう一度押すと続きを入れます）' : ''), 'err');
+      if (lotId) soko.existing = lotId;
     }).then(function() { btn.disabled = false; });
   };
 
