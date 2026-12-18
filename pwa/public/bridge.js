@@ -19,7 +19,7 @@
     const state = Math.random().toString(36).slice(2);
     set(STATE_KEY, state); set(LAST_KEY, Date.now());
     const p = new URLSearchParams({
-      client_id: C.clientId, redirect_uri: location.origin + location.pathname, response_type: 'token',
+      client_id: C.clientId, redirect_uri: location.origin + '/', response_type: 'token',
       scope: (C.scopes || []).join(' '), include_granted_scopes: 'true', state: state, hd: C.domain || '',
       prompt: silent ? 'none' : 'select_account'
     });
