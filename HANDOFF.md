@@ -552,3 +552,11 @@ v52までの並びは ensureFolderLayout_ が1回だけ整理（runMaintenance �
 - 同じ番号の底黒が入力中ならそのロットに〇を足す。前の底黒が完了していれば「底黒2」になる（createLot のまま）。
 - APIキーはスクリプト プロパティ ANTHROPIC_API_KEY（Apps Script の「プロジェクトの設定」）。無いと画面に設定してもらうよう出る。
 - 写真は画面で長い辺1600pxのJPEGに縮めて送る。サンプル画面: node tools/sample_soko.js <写真> <出力フォルダ>
+
+## 自分たちのサイト版（pwa/ ・作業中・本番未反映）
+- 12/18 石井さんのiPad（ホーム画面のアイコンで開く）は、Apps Script の画面がiPadに保存できず（開くたびに「このiPadの印」が変わる）、送れずにたまった入力が開き直しで消えた。Safari の設定は原因ではなかった。
+- 今の画面 gas/Index.html をそのまま Firebase Hosting に置き、google.script.run を Apps Script API（scripts.run）に置き換える（pwa/public/bridge.js）。自分たちのサイトとして開くので、画面がiPadに残す送信待ち・控えは閉じても消えない。電波がなくても開ける（sw.js）。
+- pwa/public/index.html は node tools/build_pwa.js で gas/Index.html から作る（直接直さない）。テスト: npm run test:pwa
+- ログインは nodagumi40.com の Google アカウント（ページを移って戻る方式、1時間ごとに手が止まったとき黙ってログインし直す）。
+- 注意: scripts.run は「ログインした人」として動く（今の web アプリは「デプロイした人」）。iPadのアカウントにスプレッドシート・ドライブの編集権限が要り、メールもその人から送られる。
+- 必要な設定: Google Cloud プロジェクト（Apps Script API 有効・OAuth 同意画面「内部」・OAuth クライアント ID（ウェブ））、Apps Script をそのプロジェクトにつなぐ・「API 実行可能ファイル」でデプロイ、Firebase Hosting。config.js に clientId・scriptId を入れる。

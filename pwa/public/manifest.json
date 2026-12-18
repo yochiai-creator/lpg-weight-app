@@ -1,6 +1,6 @@
 {
-  "name": "LPG質量入力 デモ",
-  "short_name": "質量入力デモ",
+  "name": "LPG容器 質量入力",
+  "short_name": "質量入力",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
