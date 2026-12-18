@@ -71,6 +71,25 @@ const check = (name, ok, detail) => { results.push({ name, ok }); console.log((o
   check('開き直してもこのiPadの印は同じ', dev1 && dev1 === await p.evaluate(() => localStorage.getItem('lpg.devId')));
   await p.close();
 
+  // 送れていない入力がたまったら赤い帯で知らせる（試験用に2本で出す）
+  down = true;
+  await context.addInitScript(() => { window.__unsentMax = 2; });
+  p = await open();
+  await p.selectOption('#fWorker', { index: 1 });
+  await p.evaluate(() => { const c = document.getElementById('dateOkMode'); c.checked = false; c.dispatchEvent(new Event('change')); });
+  await p.click('#btnStart'); await p.waitForTimeout(300);
+  const key2 = async s => { for (const c of s) await p.keyboard.press('Numpad' + c); await p.waitForTimeout(400); };
+  await key2('030'); await key2('341');
+  check('1本ではまだ警告を出さない', await p.isHidden('#unsentAlarm'));
+  await key2('031'); await key2('342'); await p.waitForTimeout(300);
+  check('たまったら赤い帯で知らせる（本数と、消さないでの一言）', await p.isVisible('#unsentAlarm') && (await p.textContent('#unsentAlarmText')).includes('送れていない入力が 2 本'), await p.textContent('#unsentAlarmText'));
+  await p.click('#btnUnsentAlarm');
+  down = false;
+  if (await p.locator('#queue button.btn').count()) await p.locator('#queue button.btn').first().click();   // 「再送」
+  await p.waitForTimeout(3000);
+  check('送れたら赤い帯は消える', await p.isHidden('#unsentAlarm') && lg().length === 5, lg().length);
+  await p.close();
+
   // ログインの期限切れ: 前にログインした人なら、黙ってログインし直す（prompt=none）
   const p0 = await context.newPage(); await p0.goto(URL0); await setAuth(p0, Date.now() - 1000);
   await p0.evaluate(() => localStorage.setItem('lpg.pwa.lastLogin', '0')); await p0.close();
