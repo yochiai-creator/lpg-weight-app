@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>LPG質量入力 デモ</title>
+<link rel="manifest" href="manifest.json">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="質量入力デモ">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  :root { --navy: #1f2a5c; --bg: #f3f6fb; --line: #d8e0ee; --ok: #1e8e4e; --ng: #c0392b; --warn: #c77700; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "Hiragino Sans", sans-serif; background: var(--bg); color: #1b2333; }
+  header { background: var(--navy); color: #fff; padding: 10px 16px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin: 0; }
+  .pill { font-size: 13px; padding: 3px 10px; border-radius: 999px; background: rgba(255,255,255,.15); }
+  .pill.ng { background: var(--ng); } .pill.ok { background: var(--ok); } .pill.warn { background: var(--warn); }
+  main { padding: 12px 16px; max-width: 980px; margin: 0 auto; display: grid; gap: 12px; grid-template-columns: 1fr 1fr; }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  h2 { font-size: 15px; margin: 0 0 8px; }
+  .btn { border: 0; border-radius: 10px; background: var(--navy); color: #fff; font-size: 16px; padding: 10px 14px; cursor: pointer; }
+  .btn.sec { background: #e6ebf5; color: var(--navy); }
+  .lots { display: flex; gap: 8px; flex-wrap: wrap; }
+  .lots button.on { outline: 3px solid var(--warn); }
+  .disp { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+  .disp div { border: 2px solid var(--line); border-radius: 10px; padding: 8px 10px; font-size: 26px; min-height: 52px; }
+  .disp div.act { border-color: var(--navy); }
+  .disp small { display: block; font-size: 12px; color: #667; }
+  .pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .pad button { font-size: 26px; padding: 14px 0; border-radius: 10px; border: 1px solid var(--line); background: #fff; }
+  .pad button.ent { background: var(--navy); color: #fff; }
+  .msg { min-height: 1.4em; margin-top: 8px; font-weight: 700; }
+  .msg.err { color: var(--ng); } .msg.ok { color: var(--ok); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  td, th { border-bottom: 1px solid var(--line); padding: 4px 6px; text-align: left; }
+  .st-wait { color: var(--warn); font-weight: 700; } .st-ok { color: var(--ok); }
+  .sub { font-size: 13px; color: #667; }
+</style>
+</head>
+<body>
+<header>
+  <h1>LPG質量入力 デモ</h1>
+  <span class="pill" id="net">…</span>
+  <span class="pill" id="who">ログインしていません</span>
+  <span class="pill" id="wait">送信待ち 0</span>
+  <span class="pill" id="persist"></span>
+</header>
+<main>
+  <section class="card">
+    <h2>入力</h2>
+    <div class="lots" id="lots"></div>
+    <div class="disp"><div id="dSerial" class="act"><small>容器番号（下3桁）</small><span></span></div><div id="dMass"><small>質量(kg)</small><span></span></div></div>
+    <div class="pad" id="pad">
+      <button>7</button><button>8</button><button>9</button>
+      <button>4</button><button>5</button><button>6</button>
+      <button>1</button><button>2</button><button>3</button>
+      <button>0</button><button>.</button><button data-k="bs">⌫</button>
+      <button data-k="clr" class="sec">クリア</button><button data-k="ent" class="ent" style="grid-column: span 2">確定</button>
+    </div>
+    <div class="msg" id="msg"></div>
+  </section>
+  <section class="card">
+    <h2>このiPadの入力（新しい順）</h2>
+    <div class="sub" id="note">閉じても・再起動しても、送れていない入力はこのiPadに残り、つながったら自動で送ります。</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">
+      <button class="btn" id="btnLogin">Googleでログイン</button>
+      <button class="btn sec" id="btnSend">今すぐ送る</button>
+      <button class="btn sec" id="btnSheet">デモの記録を見る</button>
+    </div>
+    <table><thead><tr><th>入力時刻</th><th>容器番号</th><th>質量</th><th>状態</th></tr></thead><tbody id="list"></tbody></table>
+  </section>
+</main>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
