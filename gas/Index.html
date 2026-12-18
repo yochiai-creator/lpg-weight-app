@@ -307,7 +307,7 @@
 <div class="sp-sub">読み込み中…</div></div>
 <script>window.SPLASH_T0 = Date.now();</script>
 <header>
-  <h1>LPG容器 質量入力 <span style="font-size:12px;font-weight:400;opacity:.7">v146（底黒を写真で取り込む）</span></h1>
+  <h1>LPG容器 質量入力 <span style="font-size:12px;font-weight:400;opacity:.7">v147（送れていない入力は開き直しても消えない）</span></h1>
   <span class="user" id="workerBadge"></span>
   <span class="user" id="user"></span>
   <button id="btnHome" class="hidden" tabindex="-1">ロット一覧へ</button>
@@ -604,9 +604,11 @@
   }
   function homeMsg(text, kind) { $('lotMsg').className = 'msg' + (kind ? ' ' + kind : ''); $('lotMsg').textContent = text; }
   // このiPadの印（使用中のロットを見分ける）
-  const DEV_ID = (function() {
+  // v147: iPadの保存が開き直すと消える（Safariがこの画面の保存を残さない）ので、URL（#の後ろ）に残した印も使う
+  let devIdNew = false;
+  let DEV_ID = (function() {
     let id = store.get('lpg.devId');
-    if (!id) { id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); store.set('lpg.devId', id); }
+    if (!id) { id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); store.set('lpg.devId', id); devIdNew = true; }
     return id;
   })();
   // 別のiPadが使用中なら { worker, device }
@@ -1800,6 +1802,7 @@
   // 送っていない入力はiPadにも残す（画面を閉じても・読み込み直しても消えない。開き直すと続きを送る。11/4 に10:34から送れずに約700本が消えた）
   const QUEUE_KEY = 'lpg.queue';
   function saveQueue() {
+    urlSave();
     try { if (S.queue.length) localStorage.setItem(QUEUE_KEY, JSON.stringify(S.queue)); else localStorage.removeItem(QUEUE_KEY); } catch (e) { /* 残せなくても送信は続く */ }
   }
   function restoreQueue() {
@@ -1815,6 +1818,80 @@
     setNotice('前回送れていない入力 ' + S.queue.length + ' 本を送ります', 'warn');
     pump();
   }
+  // v147: 送っていない入力を、画面のURL（#の後ろ）にも残す。12/18 このiPadはSafariが画面の保存を残さず（開くたびに印が変わる）、
+  // 08:34〜 送れずにたまった入力が 12:58 に開き直したときに消えた。URLは読み込み直し・タブの復元でも残る（タブを閉じると消える）
+  const URL_KEEP_MAX = 3000;
+  let urlTimer = null, urlReady = false;
+  function b64enc(t) { return btoa(unescape(encodeURIComponent(t))); }
+  function b64dec(t) { return decodeURIComponent(escape(atob(t))); }
+  function urlState() {
+    const st = { d: DEV_ID };
+    const q = S.queue.slice(0, URL_KEEP_MAX);
+    if (q.length) {
+      st.w = q[0].worker || ''; st.v = q[0].device || '';
+      st.q = q.map(function(e) {
+        const x = {};
+        Object.keys(e).forEach(function(k) {
+          if (['lotId', 'serial', 'mass', 'clientId', 'devId', 'worker', 'device'].indexOf(k) >= 0) return;
+          if (e[k] !== undefined && e[k] !== null && e[k] !== false && e[k] !== '') x[k] = e[k];
+        });
+        if ((e.worker || '') !== st.w) x.worker = e.worker || '';
+        if ((e.device || '') !== st.v) x.device = e.device || '';
+        const c = String(e.clientId || '');
+        const r = [e.lotId, e.serial, e.mass === undefined ? null : e.mass, c.indexOf(DEV_ID + '-') === 0 ? c.slice(DEV_ID.length + 1) : c];
+        if (Object.keys(x).length) r.push(x);
+        return r;
+      });
+    }
+    return 'lpg=' + b64enc(JSON.stringify(st));
+  }
+  function urlSaveNow() {
+    clearTimeout(urlTimer);
+    if (!urlReady) return;
+    try { if (window.google && google.script && google.script.history) google.script.history.replace(null, {}, urlState()); } catch (e) { /* 残せなくても送信は続く */ }
+  }
+  function urlSave() { clearTimeout(urlTimer); urlTimer = setTimeout(urlSaveNow, 800); }
+  function urlParse(hash) {
+    const m = String(hash || '').match(/(?:^|&)lpg=([^&]*)/);
+    if (!m) return null;
+    try { return JSON.parse(b64dec(decodeURIComponent(m[1]))); } catch (e) { return null; }
+  }
+  // 開いたとき: URLに残っていた印と、送っていない入力を戻す（同じ入力が2回届いてもサーバーが見分ける）
+  function urlRestore(done) {
+    let called = false;
+    const finish = function() { if (called) return; called = true; urlReady = true; urlSaveNow(); if (done) done(); };
+    try {
+      if (!(window.google && google.script && google.script.url)) return finish();
+      google.script.url.getLocation(function(loc) {
+        try {
+          const st = urlParse(loc && loc.hash);
+          if (st && st.d && devIdNew && /^d[a-z0-9]+$/.test(st.d)) { DEV_ID = st.d; store.set('lpg.devId', DEV_ID); }
+          if (st && Array.isArray(st.q) && st.q.length) {
+            const have = {}; S.queue.forEach(function(e) { have[e.clientId] = true; });
+            let n = 0;
+            st.q.forEach(function(r) {
+              if (!Array.isArray(r) || !r[0] || !r[1]) return;
+              const c = String(r[3] || '');
+              const e = Object.assign({ lotId: r[0], serial: r[1], mass: r[2], worker: st.w || '', device: st.v || '' }, r[4] || {});
+              e.clientId = c.split('-').length === 2 ? st.d + '-' + c : c;
+              e.devId = st.d;
+              if (!e.clientId || have[e.clientId]) return;
+              have[e.clientId] = true;
+              const key = e.lotId + '|' + e.serial;
+              S.pending[key] = (S.pending[key] || 0) + 1;
+              S.queue.push(e); devlogAdd(e); n++;
+            });
+            if (n) { saveQueue(); setNotice('画面を開き直す前に送れていなかった入力 ' + n + ' 本を送ります', 'warn'); pump(); }
+          }
+        } catch (e) { /* 戻せなくても入力は続く */ }
+        finish();
+      });
+      setTimeout(finish, 5000);
+    } catch (e) { finish(); }
+  }
+  document.addEventListener('visibilitychange', function() { if (document.visibilityState === 'hidden') urlSaveNow(); });
+  window.addEventListener('pagehide', urlSaveNow);
+
   // このiPadの入力の控え（新しい1500本）。サーバーに届いたかどうかも付ける。何かあってもここから送り直せる
   const DEVLOG_KEY = 'lpg.devlog', DEVLOG_MAX = 1500;
   let devlog = [];
@@ -2434,6 +2511,7 @@
 
   loadCachedBoot();
   restoreQueue();
+  urlRestore();
   loadHome().then(hideSplash, hideSplash);
   setTimeout(hideSplash, 15000);   // 何があっても15秒で消す
   pollClaims();

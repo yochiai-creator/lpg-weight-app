@@ -15,7 +15,7 @@ function check(name, ok, detail) {
   const { ctx, ss } = load();
   let html = fs.readFileSync(path.join(__dirname, '..', 'gas', 'Index.html'), 'utf8');
   // google.script.run をNode側のGAS関数に橋渡しする
-  const stub = `<script>window.google={script:{run:new Proxy({},{get(t,p){ if(p==='withSuccessHandler') return function(ok){ return {withFailureHandler(fail){ return new Proxy({},{get(_,fn){return function(arg){ window.__gas(fn,JSON.stringify(arg===undefined?null:arg)).then(r=>{const o=JSON.parse(r); if(o.err) fail(new Error(o.err)); else setTimeout(()=>ok(o.v),10);});}}});}}};}})}};</script>`;
+  const stub = `<script>window.google={script:{url:{getLocation(cb){setTimeout(()=>cb({hash:window.__hash||'',parameter:{},parameters:{}}),5)}},history:{replace(st,pa,h){window.__hash=h}},run:new Proxy({},{get(t,p){ if(p==='withSuccessHandler') return function(ok){ return {withFailureHandler(fail){ return new Proxy({},{get(_,fn){return function(arg){ window.__gas(fn,JSON.stringify(arg===undefined?null:arg)).then(r=>{const o=JSON.parse(r); if(o.err) fail(new Error(o.err)); else setTimeout(()=>ok(o.v),10);});}}});}}};}})}};</script>`;
   html = html.replace('<head>', '<head>' + stub);
 
   const exe = '/opt/pw-browsers/chromium-1194/chrome-linux/chrome';
@@ -1346,6 +1346,44 @@ function check(name, ok, detail) {
     const out = c.recordEntries(list);
     const lg = m.ss.getSheetByName('入力記録'), rows = lg.getRange(2, 1, lg.getLastRow() - 1, 18).getValues().filter(r => r[2] === C.lotId);
     check('まとめて保存: 100本目で全数の知らせ（完了はしない）、その後の入力も入る', out.results.length === 101 && out.results[99].full === true && !out.results[99].completed && !out.results.slice(0, 99).some(r => r.full) && !out.error && rows.length === 101 && c.findLot_(C.lotId).status === '入力中', out.error + ' ' + rows.length);
+  }
+  // ---- v147: 送れていない入力はURL（#の後ろ）にも残し、開き直したら送る（iPadの保存が消えても）
+  {
+    ctx.createLot({ prefix: 'HUK', start: '61001', kind: '50kg', spec: '底黒' });
+    let down = true;
+    const dec = h => { const m = String(h || '').match(/lpg=([^&]*)/); return m ? JSON.parse(Buffer.from(decodeURIComponent(m[1]), 'base64').toString('utf8')) : null; };
+    const open = async (hash) => {
+      const pg = await browser.newPage({ viewport: { width: 1180, height: 820 } });
+      pg.on('pageerror', e => check('ページでJSエラーなし（v147）', false, e.message));
+      await pg.exposeFunction('__gas', (fn, arg) => {
+        try { if (down && fn === 'recordEntries') throw new Error('通信できません'); const v = ctx[fn](JSON.parse(arg)); return JSON.stringify({ v: JSON.parse(JSON.stringify(v === undefined ? null : v)) }); }
+        catch (e) { return JSON.stringify({ err: e.message }); }
+      });
+      await pg.setContent(html.replace('<head>', '<head><script>window.__hash=' + JSON.stringify(hash || '') + '</script>')); await pg.waitForTimeout(800);
+      return pg;
+    };
+    const p1 = await open('');
+    await p1.selectOption('#fWorker', { index: 1 }); await noDateOk(p1);
+    await p1.click('#btnStart'); await p1.waitForTimeout(200);
+    for (const n of ['1005', '1006']) { for (const ch of n) await p1.keyboard.press('Numpad' + ch); await p1.waitForTimeout(300); }
+    await p1.waitForTimeout(1200);
+    const h1 = await p1.evaluate(() => window.__hash), st1 = dec(h1);
+    check('送れていない入力をURLに残す（2本・このiPadの印つき）', !!st1 && /^d[a-z0-9]+$/.test(st1.d) && Array.isArray(st1.q) && st1.q.length === 2 && st1.q[0][1] === '61005' && st1.q[1][1] === '61006', JSON.stringify(st1));
+    await p1.close();
+    down = false;
+    const p2 = await open(h1);
+    await p2.waitForTimeout(1500);
+    const lg = ss.getSheetByName('入力記録'), recs = lg.getRange(2, 1, lg.getLastRow() - 1, 18).getValues().filter(r => r[2] === 'HUK61001-底黒');
+    check('開き直すとURLに残っていた入力を送る（iPadの保存が消えていても）', recs.length === 2 && recs.every(r => r[8] === '底黒'), recs.length);
+    const sl = ss.getSheetByName('_保存ログ'), slv = sl.getRange(2, 1, sl.getLastRow() - 1, 7).getValues().filter(r => String(r[3]).includes('HUK61001'));
+    check('開き直しても同じ印（このiPadの印をURLから戻す）', slv.length > 0 && slv.every(r => String(r[3]).includes('/' + st1.d + '-')), JSON.stringify(slv.map(r => r[3])));
+    const st2 = dec(await p2.evaluate(() => window.__hash));
+    check('送り終わるとURLの入力は空になる（印は残す）', !!st2 && st2.d === st1.d && !st2.q, JSON.stringify(st2));
+    await p2.close();
+    const p3 = await open(h1); await p3.waitForTimeout(1500);
+    const recs3 = lg.getRange(2, 1, lg.getLastRow() - 1, 18).getValues().filter(r => r[2] === 'HUK61001-底黒');
+    check('同じURLをもう一度開いても二重に記録しない', recs3.length === 2, recs3.length);
+    await p3.close();
   }
   await browser.close();
 
