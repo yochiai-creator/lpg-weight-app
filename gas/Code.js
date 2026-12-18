@@ -390,6 +390,46 @@ function userEmail_() {
   try { return Session.getActiveUser().getEmail() || ''; } catch (e) { return ''; }
 }
 
+// v148: iPadの「送信エラーの記録」を受け取って、隠しシート「_送信エラー」に残す（送れなかった原因を調べるため）。
+// data: { devId, list: [{ t, msg, lot, serial, waiting, worker, device, online }] }。同じiPadの同じ時刻の記録は重ねない。新しい3000行だけ残す
+const SHEET_CLIENT_ERR = '_送信エラー';
+function reportClientErrors(data) {
+  const list = (data && Array.isArray(data.list) ? data.list : []).slice(0, 200);
+  const devId = String(data && data.devId || '').slice(0, 40);
+  if (!list.length) return { written: 0 };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const ss = getSpreadsheet_();
+    let sh = ss.getSheetByName(SHEET_CLIENT_ERR);
+    if (!sh) {
+      sh = ss.insertSheet(SHEET_CLIENT_ERR);
+      sh.getRange(1, 1, 1, 11).setValues([['受け取り日時', 'アカウント', '端末の印', '端末', '入力者', '起きた日時', 'エラーの内容', '止まっていたロット', '容器番号', '送信待ちの本数', '電波（iPadの判定）']]);
+      sh.setFrozenRows(1);
+      try { sh.hideSheet(); } catch (e) { /* 隠せなくても動く */ }
+    }
+    const seen = {};
+    const last = sh.getLastRow();
+    if (last > 1) {
+      const from = Math.max(2, last - 1000 + 1);
+      sh.getRange(from, 3, last - from + 1, 4).getValues().forEach(function(r) { seen[r[0] + '|' + (r[3] instanceof Date ? r[3].getTime() : r[3])] = true; });
+    }
+    const now = new Date(), email = userEmail_(), rows = [];
+    list.forEach(function(x) {
+      const t = Number(x && x.t);
+      if (!(t > 0) || seen[devId + '|' + t]) return;
+      seen[devId + '|' + t] = true;
+      rows.push([now, email, devId, String(x.device || '').slice(0, 60), String(x.worker || '').slice(0, 60), new Date(t), String(x.msg || '').slice(0, 500),
+        String(x.lot || '').slice(0, 40), x.serial ? "'" + String(x.serial).slice(0, 20) : '', Number(x.waiting) || 0, x.online ? 'あり' : 'なし']);
+    });
+    if (rows.length) sh.getRange(sh.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);
+    if (sh.getLastRow() > 3200) deleteRowsSafe_(sh, 2, sh.getLastRow() - 3001);
+    return { written: rows.length };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 // ---------- 純粋ロジック（テスト可能） ----------
 
 // グループNo（容器1本ごと）: 5kg・8kg・10kg・20kg は50本ごと（番号取り早見表: 1〜50 → 1 … 49951〜50000 → 0、50001〜50050 → 1）

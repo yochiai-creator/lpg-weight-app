@@ -82,12 +82,19 @@ const check = (name, ok, detail) => { results.push({ name, ok }); console.log((o
   await key2('030'); await key2('341');
   check('1本ではまだ警告を出さない', await p.isHidden('#unsentAlarm'));
   await key2('031'); await key2('342'); await p.waitForTimeout(300);
-  check('たまったら赤い帯で知らせる（本数と、消さないでの一言）', await p.isVisible('#unsentAlarm') && (await p.textContent('#unsentAlarmText')).includes('送れていない入力が 2 本'), await p.textContent('#unsentAlarmText'));
-  await p.click('#btnUnsentAlarm');
+  check('たまったら赤い帯で知らせる（本数と、消さないでの一言・音は出さない）', await p.isVisible('#unsentAlarm') && (await p.textContent('#unsentAlarmText')).includes('送れていない入力が 2 本'), await p.textContent('#unsentAlarmText'));
   down = false;
   if (await p.locator('#queue button.btn').count()) await p.locator('#queue button.btn').first().click();   // 「再送」
   await p.waitForTimeout(3000);
   check('送れたら赤い帯は消える', await p.isHidden('#unsentAlarm') && lg().length === 5, lg().length);
+  await p.waitForTimeout(2500);
+  { const es = ctx.SpreadsheetApp.getActiveSpreadsheet().getSheetByName('_送信エラー');
+    const rows = es ? es.getRange(2, 1, Math.max(1, es.getLastRow() - 1), 11).getValues().filter(r => r[2]) : [];
+    check('送れなかった理由の記録を、つながったらサーバーの「_送信エラー」に送る（端末の印つき）', rows.length >= 1 && String(rows[0][2]).startsWith('d') && String(rows[0][6]).length > 0, JSON.stringify(rows.slice(0, 2)));
+    const n1 = rows.length; await p.evaluate(() => localStorage.removeItem('lpg.errlog.sent')); await p.waitForTimeout(500);
+    ctx.reportClientErrors({ devId: rows[0][2], list: [{ t: rows[0][5].getTime(), msg: 'x' }] });
+    const rows2 = es.getRange(2, 1, Math.max(1, es.getLastRow() - 1), 11).getValues().filter(r => r[2]);
+    check('同じ記録を2回送っても重ねない', rows2.length === n1, rows2.length + ' vs ' + n1); }
   await p.close();
 
   // ログインの期限切れ: 前にログインした人なら、黙ってログインし直す（prompt=none）
