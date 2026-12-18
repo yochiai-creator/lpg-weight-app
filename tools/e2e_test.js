@@ -15,7 +15,7 @@ function check(name, ok, detail) {
   const { ctx, ss } = load();
   let html = fs.readFileSync(path.join(__dirname, '..', 'gas', 'Index.html'), 'utf8');
   // google.script.run をNode側のGAS関数に橋渡しする
-  const stub = `<script>window.google={script:{url:{getLocation(cb){setTimeout(()=>cb({hash:window.__hash||'',parameter:{},parameters:{}}),5)}},history:{replace(st,pa,h){window.__hash=h}},run:new Proxy({},{get(t,p){ if(p==='withSuccessHandler') return function(ok){ return {withFailureHandler(fail){ return new Proxy({},{get(_,fn){return function(arg){ window.__gas(fn,JSON.stringify(arg===undefined?null:arg)).then(r=>{const o=JSON.parse(r); if(o.err) fail(new Error(o.err)); else setTimeout(()=>ok(o.v),10);});}}});}}};}})}};</script>`;
+  const stub = `<script>window.google={script:{url:{getLocation(cb){setTimeout(()=>cb({hash:window.__hash||'',parameter:{},parameters:{}}),5)}},history:{replace(st,pa,h){if(!(window.__hashMax&&h.length>window.__hashMax))window.__hash=h}},run:new Proxy({},{get(t,p){ if(p==='withSuccessHandler') return function(ok){ return {withFailureHandler(fail){ return new Proxy({},{get(_,fn){return function(arg){ window.__gas(fn,JSON.stringify(arg===undefined?null:arg)).then(r=>{const o=JSON.parse(r); if(o.err) fail(new Error(o.err)); else setTimeout(()=>ok(o.v),10);});}}});}}};}})}};</script>`;
   html = html.replace('<head>', '<head>' + stub);
 
   const exe = '/opt/pw-browsers/chromium-1194/chrome-linux/chrome';
@@ -1380,6 +1380,21 @@ function check(name, ok, detail) {
     const st2 = dec(await p2.evaluate(() => window.__hash));
     check('送り終わるとURLの入力は空になる（印は残す）', !!st2 && st2.d === st1.d && !st2.q, JSON.stringify(st2));
     await p2.close();
+    // URLが長すぎて残せないときは赤く知らせる（黙って残せていない状態にしない）
+    down = true; ctx.writeClaims_({});   // 前のページ（別のiPad扱い）の入力中を外す
+    const p4 = await open('');
+    await p4.evaluate(() => { window.__hashMax = 60; });
+    await p4.selectOption('#fWorker', { index: 1 }); await noDateOk(p4);
+    await p4.click('#btnStart'); await p4.waitForTimeout(200);
+    for (const ch of '1007') await p4.keyboard.press('Numpad' + ch);
+    await p4.waitForTimeout(1500);
+    check('URLに残せないときは「このiPadに残せていません」と出す', (await p4.textContent('#queue')).includes('このiPadに残せていません'), await p4.textContent('#queue'));
+    await p4.evaluate(() => { window.__hashMax = 0; });
+    for (const ch of '1008') await p4.keyboard.press('Numpad' + ch);
+    await p4.waitForTimeout(1500);
+    check('残せるようになったら警告は消える', !(await p4.textContent('#queue')).includes('このiPadに残せていません'), await p4.textContent('#queue'));
+    await p4.close();
+    down = false;
     const p3 = await open(h1); await p3.waitForTimeout(1500);
     const recs3 = lg.getRange(2, 1, lg.getLastRow() - 1, 18).getValues().filter(r => r[2] === 'HUK61001-底黒');
     check('同じURLをもう一度開いても二重に記録しない', recs3.length === 2, recs3.length);

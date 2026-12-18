@@ -1848,7 +1848,19 @@
   function urlSaveNow() {
     clearTimeout(urlTimer);
     if (!urlReady) return;
-    try { if (window.google && google.script && google.script.history) google.script.history.replace(null, {}, urlState()); } catch (e) { /* 残せなくても送信は続く */ }
+    try {
+      if (!(window.google && google.script && google.script.history)) return;
+      const h = urlState(), want = S.queue.length ? S.queue[Math.min(S.queue.length, URL_KEEP_MAX) - 1].clientId : '';
+      google.script.history.replace(null, {}, h);
+      // 書いたあと読み戻して、本当に残ったか確かめる（URLが長すぎると残らないことがある）。残せなければ赤く知らせる
+      if (google.script.url) google.script.url.getLocation(function(loc) {
+        const st = urlParse(loc && loc.hash), q = st && Array.isArray(st.q) ? st.q : [];
+        const last = q.length ? q[q.length - 1][3] : '';
+        const got = last && String(last).split('-').length === 2 ? st.d + '-' + last : String(last || '');
+        const fail = !!want && (!st || got !== want);
+        if (fail !== S.urlKeepFail) { S.urlKeepFail = fail; renderQueue(); }
+      });
+    } catch (e) { if (S.queue.length && !S.urlKeepFail) { S.urlKeepFail = true; renderQueue(); } }
   }
   function urlSave() { clearTimeout(urlTimer); urlTimer = setTimeout(urlSaveNow, 800); }
   function urlParse(hash) {
@@ -2073,6 +2085,13 @@
     } else {
       q.className = 'queue';
       q.textContent = S.queue.length ? '送信中 ' + S.queue.length + ' 件…' : 'すべて保存済み';
+    }
+    // v147: 送れていない入力をURLに残せていない（開き直すと消える）
+    if (S.queue.length && S.urlKeepFail) {
+      q.className = 'queue err';
+      const w = document.createElement('div'); w.style.fontWeight = '700';
+      w.textContent = '⚠ 送れていない入力 ' + S.queue.length + ' 本を、このiPadに残せていません。画面を閉じたり読み込み直したりしないでください';
+      q.appendChild(w);
     }
   }
 
