@@ -97,6 +97,31 @@ const check = (name, ok, detail) => { results.push({ name, ok }); console.log((o
     check('同じ記録を2回送っても重ねない', rows2.length === n1, rows2.length + ' vs ' + n1); }
   await p.close();
 
+  // ログインから戻ってきたら、入力画面にいた人は入力画面に戻す
+  { const pr = await context.newPage(); await pr.goto(URL0);
+    await setAuth(pr, Date.now() + 3600e3);
+    await pr.evaluate(() => localStorage.setItem('lpg.pwa.resume', JSON.stringify({ entry: true, at: Date.now() })));
+    await pr.close();
+    p = await open(); await p.waitForTimeout(2500);
+    check('ログインから戻ったら入力画面に戻る', !(await p.evaluate(() => document.getElementById('entry').classList.contains('hidden'))));
+    check('戻したら覚えた画面は消す（次に開いたときは普通に始まる）', (await p.evaluate(() => localStorage.getItem('lpg.pwa.resume'))) === 'null');
+    await p.close(); }
+
+  // 切れる前に取り直す: 残りが少なく、手が止まっていて、送信待ちがなければ黙ってログインし直す（入力画面にいたことを覚える）
+  { const pr = await context.newPage(); await pr.goto(URL0);
+    await setAuth(pr, Date.now() + 5 * 60000);
+    await pr.evaluate(() => { localStorage.setItem('lpg.pwa.lastLogin', '0'); localStorage.removeItem('lpg.queue'); });
+    await pr.close();
+    calls.length = 0;
+    p = await open();
+    await p.selectOption('#fWorker', { index: 1 });
+    await p.click('#btnStart'); await p.waitForTimeout(12000);
+    check('切れる前に、手が止まったら黙ってログインし直す（prompt=none）', calls.some(c => c.startsWith('LOGIN') && c.includes('prompt=none')), calls.join(' | ').slice(0, 200));
+    const rs = await context.newPage(); await rs.goto(URL0 + 'no-such-page');   // アプリを開かずに（戻す処理を動かさずに）保存を読む
+    const rv = await rs.evaluate(() => localStorage.getItem('lpg.pwa.resume')); await rs.close();
+    check('ログインに行く前に、入力画面にいたことを覚える', !!rv && JSON.parse(rv).entry === true, rv);
+    await p.close().catch(() => {}); }
+
   // ログインの期限切れ: 前にログインした人なら、黙ってログインし直す（prompt=none）
   const p0 = await context.newPage(); await p0.goto(URL0); await setAuth(p0, Date.now() - 1000);
   await p0.evaluate(() => localStorage.setItem('lpg.pwa.lastLogin', '0')); await p0.close();

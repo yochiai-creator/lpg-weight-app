@@ -15,7 +15,13 @@
   let auth = get(AUTH_KEY, null);   // { token, exp, email }
   function tokenOk() { return !!(auth && auth.token && auth.exp > Date.now() + 60000); }
 
+  // ログインで画面を離れる前に、入力画面にいたかを覚えておく（戻ってきたら入力画面に戻す）
+  const RESUME_KEY = 'lpg.pwa.resume';
+  function rememberScreen() {
+    try { const e = document.getElementById('entry'); set(RESUME_KEY, { entry: !!(e && !e.classList.contains('hidden')), at: Date.now() }); } catch (x) { /* 覚えられなくてもログインはできる */ }
+  }
   function login(silent) {
+    rememberScreen();
     const state = Math.random().toString(36).slice(2);
     set(STATE_KEY, state); set(LAST_KEY, Date.now());
     const p = new URLSearchParams({
@@ -53,6 +59,34 @@
       if (!navigator.onLine || Date.now() - lastTouch < 8000 || Date.now() - get(LAST_KEY, 0) < 60000) return;
       login(!!(auth && auth.email));
     }, 2000);
+  }
+
+  // 切れる前に取り直す: 残り10分を切ったら、手が8秒止まっていて、送信待ちがないときにログインし直す（毎時1本が送信待ちになるのを防ぐ）
+  const RENEW_BEFORE_MS = window.__renewBeforeMs || 10 * 60000;
+  setInterval(function() {
+    if (!auth || !auth.token || !auth.email || !navigator.onLine) return;
+    const left = auth.exp - Date.now();
+    if (left > RENEW_BEFORE_MS || left <= 60000) return;   // まだ早い・もう切れかけ（切れたら reloginWhenIdle が取り直す）
+    if (Date.now() - lastTouch < 8000 || Date.now() - get(LAST_KEY, 0) < 60000) return;
+    let q = [];
+    try { q = JSON.parse(localStorage.getItem('lpg.queue') || '[]'); } catch (e) { q = []; }
+    if (q.length) return;
+    login(true);
+  }, 5000);
+
+  // ログインから戻ってきたら、入力画面にいた人は入力画面に戻す（2分以内のログインだけ）
+  function resumeScreen() {
+    const r = get(RESUME_KEY, null);
+    set(RESUME_KEY, null);
+    if (!r || !r.entry || Date.now() - r.at > 120000) return;
+    let tries = 0;
+    const t = setInterval(function() {
+      tries++;
+      const btn = document.getElementById('btnStart');
+      const ready = btn && !btn.disabled && document.querySelectorAll('#activeLots .card').length > 0;
+      if (ready) { clearInterval(t); const e = document.getElementById('entry'); if (e && e.classList.contains('hidden')) btn.click(); }
+      else if (tries > 60) clearInterval(t);
+    }, 250);
   }
 
   // 会社のアカウントか確かめる
@@ -125,6 +159,7 @@
   }
 
   window.__lpgBridgeReady = checkUser().then(function() {
+    if (tokenOk()) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', resumeScreen); else resumeScreen(); }
     if (!tokenOk()) {
       const offline = !navigator.onLine;
       const msg = loginError === 'domain' ? '会社のアカウント（@' + C.domain + '）でログインしてください'
