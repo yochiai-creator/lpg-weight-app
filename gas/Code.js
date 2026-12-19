@@ -386,8 +386,38 @@ function getSheet_(name) {
   return sh;
 }
 
+// 受付口（合鍵）から呼ばれたときは、合鍵をもらうときにログインしたアカウントを記録に使う（Googleアカウントの列など）
+let ACCOUNT_OVERRIDE_ = '';
 function userEmail_() {
+  if (ACCOUNT_OVERRIDE_) return ACCOUNT_OVERRIDE_;
   try { return Session.getActiveUser().getEmail() || ''; } catch (e) { return ''; }
+}
+
+// v149: 合鍵の受付口（gateway/）から呼ぶ入口。受付口は「デプロイした人」として呼ぶので、
+// 誰のiPadかが分かるように、合鍵に記録したアカウントと端末の名前を付けて渡してくる。
+// req: { fn, arg, noArg, account, device }。呼べるのは画面が使う関数だけ（受付口の ALLOWED_FNS と同じ）
+function viaGateway(req) {
+  const fns = {
+    changeLotKind: changeLotKind, claimInput: claimInput, clearEntry: clearEntry, completeLot: completeLot, createLot: createLot,
+    createLots: createLots, deleteLot: deleteLot, getBootstrapLite: getBootstrapLite, getClaims: getClaims, getHomeExtra: getHomeExtra,
+    getLot: getLot, hideDoneLot: hideDoneLot, listDoneLots: listDoneLots, listSaibanDays: listSaibanDays, makeSaibanPdf: makeSaibanPdf,
+    readSokoPhoto: readSokoPhoto, recordEntries: recordEntries, releaseLots: releaseLots, reopenLot: reopenLot,
+    reportClientErrors: reportClientErrors, runMaintenance: runMaintenance, sendLotsMail: sendLotsMail, skipLotMail: skipLotMail, undoEntry: undoEntry
+  };
+  const name = String(req && req.fn || '');
+  const f = fns[name];
+  if (!f) throw new Error('この関数は呼べません: ' + name);
+  const account = String(req.account || '').trim().slice(0, 100);
+  const device = String(req.device || '').trim().slice(0, 60);
+  let arg = req.arg;
+  // 端末の名前が空の入力には、合鍵に記録した端末の名前を入れる（iPadで名前を入れ忘れても、どのiPadか分かる）
+  if (device && name === 'recordEntries' && Array.isArray(arg)) arg.forEach(function(e) { if (e && typeof e === 'object' && !String(e.device || '').trim()) e.device = device; });
+  ACCOUNT_OVERRIDE_ = /@/.test(account) ? account : '';
+  try {
+    return req.noArg ? f() : f(arg);
+  } finally {
+    ACCOUNT_OVERRIDE_ = '';
+  }
 }
 
 // v148: iPadの「送信エラーの記録」を受け取って、隠しシート「_送信エラー」に残す（送れなかった原因を調べるため）。

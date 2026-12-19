@@ -18,7 +18,7 @@ const gw = {
   UrlFetchApp: { fetch: (url, o) => {
     if (url.includes('userinfo')) return { getResponseCode: () => (o.headers.Authorization === 'Bearer good' ? 200 : 401), getContentText: () => JSON.stringify(userinfo) };
     const b = JSON.parse(o.payload); lastRun = { url, auth: o.headers.Authorization, b };
-    try { const v = main[b.function].apply(main, b.parameters); return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ done: true, response: { result: JSON.parse(JSON.stringify(v === undefined ? null : v)) } }) }; }
+    try { const v = main[b.function].apply(main, JSON.parse(JSON.stringify(b.parameters))); return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ done: true, response: { result: JSON.parse(JSON.stringify(v === undefined ? null : v)) } }) }; }
     catch (e) { return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ done: true, error: { details: [{ errorMessage: e.message }] } }) }; }
   } }
 };
@@ -35,7 +35,7 @@ const post = body => JSON.parse(gw.doPost({ postData: { contents: JSON.stringify
   check('受付口: 合鍵がないと何もできない', post({ op: 'run', key: 'x'.repeat(50), fn: 'getClaims' }).error === 'key_invalid');
   check('受付口: 画面が使わない関数は呼べない', post({ op: 'run', key: reg.key, fn: 'setup' }).error === 'fn_not_allowed');
   const r1 = post({ op: 'run', key: reg.key, fn: 'getBootstrapLite', noArg: true });
-  check('受付口: 合鍵があれば本番の関数を「デプロイした人」として呼ぶ', r1.result && r1.result.lots.some(l => l.lotId === 'HGW71001') && lastRun.auth === 'Bearer owner-token' && lastRun.url.includes('17mOYxTzPwzIsrILrYL7pH0Rn'));
+  check('受付口: 合鍵があれば本番の関数を「デプロイした人」として viaGateway 経由で呼ぶ', r1.result && r1.result.lots.some(l => l.lotId === 'HGW71001') && lastRun.auth === 'Bearer owner-token' && lastRun.url.includes('17mOYxTzPwzIsrILrYL7pH0Rn') && lastRun.b.function === 'viaGateway' && lastRun.b.parameters[0].account === 'tester@nodagumi40.com', JSON.stringify(lastRun && lastRun.b).slice(0, 200));
   const r2 = post({ op: 'run', key: reg.key, fn: 'getLot', arg: 'NOLOT' });
   check('受付口: 本番の関数のエラーはそのまま返す', r2.error === 'script' && !!r2.message, JSON.stringify(r2));
   check('受付口: 端末の名前で合鍵を無効にできる', gw.revokeDeviceKeys('試験iPad') === 1 && post({ op: 'run', key: reg.key, fn: 'getClaims' }).error === 'key_invalid');
@@ -73,7 +73,7 @@ const post = body => JSON.parse(gw.doPost({ postData: { contents: JSON.stringify
   check('合鍵には端末の名前が付く', Object.values(props).some(v => JSON.parse(v).device === '石井iPad' && !JSON.parse(v).revoked));
   await p.close();
   // 通行証が切れても、合鍵があればログインし直さずに使える
-  await setLS({ 'lpg.pwa.auth': JSON.stringify({ token: 'good', exp: Date.now() - 1000, email: 'tester@nodagumi40.com' }), 'lpg.pwa.lastLogin': '0' });
+  await setLS({ 'lpg.pwa.auth': JSON.stringify({ token: 'good', exp: Date.now() - 1000, email: 'tester@nodagumi40.com' }), 'lpg.pwa.lastLogin': '0', 'lpg.device': null });   // iPadの端末名を消しても、合鍵の端末名が入るか
   logins = [];
   p = await open();
   await p.selectOption('#fWorker', { index: 1 });
@@ -84,6 +84,7 @@ const post = body => JSON.parse(gw.doPost({ postData: { contents: JSON.stringify
   const lg = () => { const s = main.SpreadsheetApp.getActiveSpreadsheet().getSheetByName('入力記録'); return s.getRange(2, 1, Math.max(1, s.getLastRow() - 1), 18).getValues().filter(r => r[2] === 'HGW71001'); };
   check('通行証が切れていても、合鍵で保存できる（ログインし直さない）', lg().length === 1 && logins.length === 0, lg().length + ' ' + logins.length);
   await p.waitForTimeout(12000);
+  { const r = lg()[0]; check('入力記録に、合鍵をもらったときのアカウントと端末の名前が入る（iPadで端末名が空でも）', r[12] === 'tester@nodagumi40.com' && r[15] === '石井iPad', r[12] + ' / ' + r[15]); }
   check('合鍵モードでは1時間ごとのログインし直しをしない', logins.length === 0, logins.join(' | '));
   // 電波なし → 閉じる → 開き直しても残って、つながったら送る
   gwDown = true;

@@ -83,7 +83,8 @@ function run_(req) {
   const r = UrlFetchApp.fetch('https://script.googleapis.com/v1/scripts/' + MAIN_SCRIPT_ID + ':run', {
     method: 'post', contentType: 'application/json',
     headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
-    payload: JSON.stringify({ function: fn, parameters: req.noArg ? [] : [req.arg] }),
+    // 本番の viaGateway を通して呼ぶ（合鍵に記録したアカウントと端末の名前を、入力記録などに残すため）
+    payload: JSON.stringify({ function: 'viaGateway', parameters: [{ fn: fn, arg: req.noArg ? null : req.arg, noArg: !!req.noArg, account: dev.email, device: dev.device }] }),
     muteHttpExceptions: true
   });
   let j;
