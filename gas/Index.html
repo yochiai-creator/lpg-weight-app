@@ -1814,8 +1814,12 @@
       const key = e.lotId + '|' + e.serial;
       S.pending[key] = (S.pending[key] || 0) + 1;
       S.queue.push(e);
+      // 一覧にも入力済みとして出す（12/19 ログインし直しで開き直したあと、送信待ちの番号を入れ直してダブりになった）
+      const m = e.missing ? MISSING : e.repair ? REPAIR : (typeof e.mass === 'number' ? e.mass : CIRCLE);
+      S.localOps.push({ lotId: e.lotId, serial: e.serial, mass: m, t: Date.now() });
+      const cl = lotById(e.lotId); if (cl) cl.entries[e.serial] = m;   // 電波がなく最新の一覧が読めないときも、前回の一覧に重ねて出す
     });
-    setNotice('前回送れていない入力 ' + S.queue.length + ' 本を送ります', 'warn');
+    setNotice('前回送れていない入力 ' + S.queue.length + ' 本を送ります（一覧に出ています。入れ直さないでください）', 'warn');
     pump();
   }
   // このiPadの入力の控え（新しい1500本）。サーバーに届いたかどうかも付ける。何かあってもここから送り直せる
@@ -1927,6 +1931,9 @@
       errlogAdd(msg);
       const e = S.queue[0];
       S.sendError = msg;
+      // ログインの期限切れは、ログインし直したあと自動で送る。赤くせず音も出さない（赤い表示を見て入れ直し、ダブりになった 12/19）
+      S.sendSoft = /ログインの期限/.test(String(msg || ''));
+      if (S.sendSoft) return;
       if (e) S.errors[e.lotId + '|' + e.serial] = true;
       if (!autoRetrying) beep(false);
     };
@@ -1990,7 +1997,13 @@
 
   function renderQueue() {
     const q = $('queue');
-    if (S.sendError) {
+    if (S.sendError && S.sendSoft) {
+      q.className = 'queue';
+      q.innerHTML = '';
+      const w = document.createElement('span'); w.style.color = '#c77700'; w.style.fontWeight = '700';
+      w.textContent = '🔑 ログインし直しています。送信待ち ' + S.queue.length + ' 本はこのiPadに残っていて、自動で送ります（入れ直さないでください）';
+      q.appendChild(w);
+    } else if (S.sendError) {
       q.className = 'queue err';
       q.innerHTML = '';
       q.appendChild(document.createTextNode('保存に失敗: ' + S.sendError + '　'));

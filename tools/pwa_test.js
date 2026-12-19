@@ -21,14 +21,14 @@ const check = (name, ok, detail) => { results.push({ name, ok }); console.log((o
   ctx.setup();
   ctx.createLot({ prefix: 'HPW', start: '45001', kind: '50kg' });
   const calls = [];
-  let down = false, email = 'tester@nodagumi40.com';
+  let down = false, expired = false, email = 'tester@nodagumi40.com';
   const browser = await chromium.launch(fs.existsSync('/opt/pw-browsers/chromium') ? {} : {});
   const context = await browser.newContext({ viewport: { width: 1180, height: 820 } });
   await context.route('https://openidconnect.googleapis.com/**', r => r.fulfill({ json: { email } }));
   await context.route('https://accounts.google.com/**', r => { calls.push('LOGIN ' + r.request().url()); r.fulfill({ body: 'login page' }); });
   await context.route('https://script.googleapis.com/**', async r => {
     if (down) return r.abort('internetdisconnected');
-    if (r.request().headers()['authorization'] !== 'Bearer tok-1') return r.fulfill({ status: 401, json: { error: { code: 401, message: 'auth' } } });
+    if (expired || r.request().headers()['authorization'] !== 'Bearer tok-1') return r.fulfill({ status: 401, json: { error: { code: 401, message: 'auth' } } });
     const b = JSON.parse(r.request().postData());
     calls.push(b.function);
     try { const v = ctx[b.function].apply(ctx, b.parameters || []); r.fulfill({ json: { done: true, response: { '@type': 'type.googleapis.com/google.apps.script.v1.ExecutionResponse', result: JSON.parse(JSON.stringify(v === undefined ? null : v)) } } }); }
@@ -121,6 +121,40 @@ const check = (name, ok, detail) => { results.push({ name, ok }); console.log((o
     const rv = await rs.evaluate(() => localStorage.getItem('lpg.pwa.resume')); await rs.close();
     check('ログインに行く前に、入力画面にいたことを覚える', !!rv && JSON.parse(rv).entry === true, rv);
     await p.close().catch(() => {}); }
+
+  // 入力中にログインの期限が切れても、赤い「保存に失敗」にせず、自動で送ると出す（入れ直してダブりにしない）
+  const freshAuth = async () => { const x = await context.newPage(); await x.goto(URL0 + 'no-such-page'); await setAuth(x, Date.now() + 3600e3); await x.evaluate(() => { localStorage.removeItem('lpg.queue'); localStorage.removeItem('lpg.pwa.resume'); localStorage.setItem('lpg.pwa.lastLogin', String(Date.now())); }); await x.close(); };
+  await freshAuth();
+  { p = await open();
+    await p.selectOption('#fWorker', { index: 1 });
+    await p.evaluate(() => { const c = document.getElementById('dateOkMode'); c.checked = false; c.dispatchEvent(new Event('change')); });
+    await p.click('#btnStart'); await p.waitForTimeout(300);
+    expired = true;
+    const k = async s => { for (const c of s) await p.keyboard.press('Numpad' + c); await p.waitForTimeout(400); };
+    await k('040'); await k('343'); await p.waitForTimeout(1000);
+    const qt = await p.textContent('#queue'), qc = await p.getAttribute('#queue', 'class');
+    check('期限切れで送れないときは「ログインし直しています…入れ直さないで」と出す（赤くしない）', qt.includes('ログインし直しています') && qt.includes('入れ直さない') && !qc.includes('err'), qc + ' ' + qt);
+    await p.close(); expired = false; }
+
+  // 開き直して送信待ちを戻したら、一覧に入力済みとして出し、同じ番号を入れると「入力済み」と出す
+  { await freshAuth(); down = true;
+    p = await open();
+    await p.selectOption('#fWorker', { index: 1 });
+    await p.evaluate(() => { const c = document.getElementById('dateOkMode'); c.checked = false; c.dispatchEvent(new Event('change')); });
+    await p.click('#btnStart'); await p.waitForTimeout(300);
+    const k = async s => { for (const c of s) await p.keyboard.press('Numpad' + c); await p.waitForTimeout(400); };
+    await k('041'); await k('344'); await p.waitForTimeout(800);
+    await p.close();
+    p = await open();
+    await p.selectOption('#fWorker', { index: 1 });
+    await p.click('#btnStart'); await p.waitForTimeout(500);
+    const k2 = async s => { for (const c of s) await p.keyboard.press('Numpad' + c); await p.waitForTimeout(400); };
+    await k2('041');
+    const nt = await p.textContent('#notice');
+    check('開き直したあと、送信待ちの番号を入れると「入力済み」と出る（ダブりにしない）', nt.includes('入力済み'), nt);
+    await p.keyboard.press('Escape').catch(() => {});
+    down = false;
+    await p.close(); }
 
   // ログインの期限切れ: 前にログインした人なら、黙ってログインし直す（prompt=none）
   const p0 = await context.newPage(); await p0.goto(URL0); await setAuth(p0, Date.now() - 1000);
