@@ -7,7 +7,8 @@
     "test": "node tools/e2e_test.js",
     "check": "node tools/syntax_check.js",
     "test:pwa": "node tools/pwa_test.js",
-    "build:pwa": "node tools/build_pwa.js"
+    "build:pwa": "node tools/build_pwa.js",
+    "test:gateway": "node tools/gateway_test.js"
   },
   "devDependencies": {
     "playwright": "^1.56.1"

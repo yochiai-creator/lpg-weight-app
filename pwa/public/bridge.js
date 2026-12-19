@@ -13,6 +13,9 @@
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* なくても動く */ }
 
   let auth = get(AUTH_KEY, null);   // { token, exp, email }
+  // B案: 合鍵（受付口 gatewayUrl があるとき）。最初に1回 Google でログインして合鍵をもらい、以後は合鍵で送る（1時間ごとのログインなし）
+  const useKey = !!C.gatewayUrl, KEY_STORE = 'lpg.pwa.devkey';
+  let devKey = get(KEY_STORE, '');
   function tokenOk() { return !!(auth && auth.token && auth.exp > Date.now() + 60000); }
 
   // ログインで画面を離れる前に、入力画面にいたかを覚えておく（戻ってきたら入力画面に戻す）
@@ -64,7 +67,7 @@
   // 切れる前に取り直す: 残り10分を切ったら、手が8秒止まっていて、送信待ちがないときにログインし直す（毎時1本が送信待ちになるのを防ぐ）
   const RENEW_BEFORE_MS = window.__renewBeforeMs || 10 * 60000;
   setInterval(function() {
-    if (!auth || !auth.token || !auth.email || !navigator.onLine) return;
+    if (useKey || !auth || !auth.token || !auth.email || !navigator.onLine) return;
     const left = auth.exp - Date.now();
     if (left > RENEW_BEFORE_MS || left <= 60000) return;   // まだ早い・もう切れかけ（切れたら reloginWhenIdle が取り直す）
     if (Date.now() - lastTouch < 8000 || Date.now() - get(LAST_KEY, 0) < 60000) return;
@@ -104,8 +107,38 @@
       }).catch(function() { /* 電波なし。前のまま */ });
   }
 
+  // 受付口に送る（Content-Type を付けない＝text/plain で送ると、事前確認なしで届く）
+  function gatewayPost(body) {
+    return fetch(C.gatewayUrl, { method: 'POST', body: JSON.stringify(body), redirect: 'follow' })
+      .then(function(r) { return r.json().catch(function() { throw new Error('HTTP ' + r.status); }); });
+  }
+  function rawLS(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+  // 合鍵をもらう（Google でログインした通行証で、会社の人か確かめてもらう）
+  function registerKey() {
+    return gatewayPost({ op: 'register', token: auth.token, device: rawLS('lpg.device'), devId: rawLS('lpg.devId') }).then(function(j) {
+      if (j.key) { devKey = j.key; set(KEY_STORE, devKey); auth.email = j.email || auth.email; set(AUTH_KEY, auth); return; }
+      if (j.error === 'domain') loginError = 'domain';
+      throw new Error(j.message || '合鍵をもらえませんでした（' + j.error + '）');
+    });
+  }
+  function keyLost() {
+    devKey = ''; set(KEY_STORE, '');
+    if (!document.getElementById('pwaLogin')) showLogin('このiPadの合鍵が使えなくなりました。ログインし直してください');
+  }
+  function runByKey(fn, arg) {
+    const go = devKey ? Promise.resolve() : tokenOk() ? registerKey() : Promise.reject(new Error('ログインしてください（このiPadの合鍵がありません）'));
+    return go.then(function() {
+      return gatewayPost({ op: 'run', key: devKey, fn: fn, arg: arg === undefined ? null : arg, noArg: arg === undefined });
+    }).then(function(j) {
+      if (j.error === 'key_invalid') { keyLost(); throw new Error('このiPadの合鍵が使えなくなりました。ログインし直してください'); }
+      if (j.error) throw new Error(j.message || j.error);
+      return j.result === null ? undefined : j.result;
+    });
+  }
+
   // Apps Script の関数を呼ぶ（google.script.run と同じ結果・エラーにする）
   function runFn(fn, arg) {
+    if (useKey) return runByKey(fn, arg);
     if (!tokenOk()) { reloginWhenIdle(); return Promise.reject(new Error('ログインの期限が切れています。手を止めると自動でログインし直します')); }
     return fetch('https://script.googleapis.com/v1/scripts/' + encodeURIComponent(C.scriptId) + ':run', {
       method: 'POST',
@@ -158,9 +191,12 @@
     document.getElementById('pwaLoginBtn').onclick = function() { login(false); };
   }
 
-  window.__lpgBridgeReady = checkUser().then(function() {
-    if (tokenOk()) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', resumeScreen); else resumeScreen(); }
-    if (!tokenOk()) {
+  window.__lpgBridgeReady = (useKey && devKey ? Promise.resolve() : checkUser().then(function() {
+    if (useKey && tokenOk()) return registerKey().catch(function(e) { console.error(e); });
+  })).then(function() {
+    if (useKey && devKey) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', resumeScreen); else resumeScreen(); return; }
+    if (tokenOk() && !useKey) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', resumeScreen); else resumeScreen(); }
+    if (!tokenOk() || useKey) {
       const offline = !navigator.onLine;
       const msg = loginError === 'domain' ? '会社のアカウント（@' + C.domain + '）でログインしてください'
         : offline ? '電波がありません。つながったらログインしてください' : 'ログインしてください';
