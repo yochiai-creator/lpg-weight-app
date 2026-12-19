@@ -53,7 +53,7 @@ const post = body => JSON.parse(gw.doPost({ postData: { contents: JSON.stringify
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1180, height: 820 } });
   let gwDown = false, gwCalls = 0, logins = [];
-  await context.route(URL0 + 'config.js', r => r.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(root, 'config.js'), 'utf8').replace("gatewayUrl: ''", "gatewayUrl: 'https://gw.test/exec'") }));
+  await context.route(URL0 + 'config.js', r => r.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(root, 'config.js'), 'utf8').replace(/gatewayUrl: '[^']*'/, "gatewayUrl: 'https://gw.test/exec'") }));
   await context.route('https://gw.test/**', r => { if (gwDown) return r.abort('internetdisconnected'); gwCalls++; r.fulfill({ contentType: 'application/json', body: JSON.stringify(post(JSON.parse(r.request().postData()))) , headers: { 'Access-Control-Allow-Origin': '*' } }); });
   await context.route('https://openidconnect.googleapis.com/**', r => r.fulfill({ json: { email: 'tester@nodagumi40.com' } }));
   await context.route('https://accounts.google.com/**', r => { logins.push(r.request().url()); r.fulfill({ body: 'login' }); });

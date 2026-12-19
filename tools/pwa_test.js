@@ -24,6 +24,8 @@ const check = (name, ok, detail) => { results.push({ name, ok }); console.log((o
   let down = false, expired = false, email = 'tester@nodagumi40.com';
   const browser = await chromium.launch(fs.existsSync('/opt/pw-browsers/chromium') ? {} : {});
   const context = await browser.newContext({ viewport: { width: 1180, height: 820 } });
+  // このテストは「受付口なし（Apps Script API に直接）」の動きを見る（受付口あり＝合鍵は tools/gateway_test.js）
+  await context.route(URL0 + 'config.js', r => r.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(root, 'config.js'), 'utf8').replace(/gatewayUrl: '[^']*'/, "gatewayUrl: ''") }));
   await context.route('https://openidconnect.googleapis.com/**', r => r.fulfill({ json: { email } }));
   await context.route('https://accounts.google.com/**', r => { calls.push('LOGIN ' + r.request().url()); r.fulfill({ body: 'login page' }); });
   await context.route('https://script.googleapis.com/**', async r => {

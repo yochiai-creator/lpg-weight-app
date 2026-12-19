@@ -1,5 +1,5 @@
 // 電波がなくても画面を開けるように、画面の部品をiPadに入れておく
-const CACHE = 'lpg-pwa-v1';
+const CACHE = 'lpg-pwa-v2';
 const FILES = ['./', 'index.html', 'bridge.js', 'config.js', 'manifest.json', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', function(e) { e.waitUntil(caches.open(CACHE).then(function(c) { return c.addAll(FILES); }).then(function() { return self.skipWaiting(); })); });
 self.addEventListener('activate', function(e) {
