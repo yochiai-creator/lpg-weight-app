@@ -1077,6 +1077,7 @@ function check(name, ok, detail) {
     check('二重送信: 成績表に入っていなければ「保存済み」の記録があっても書く', r4.recordId !== 'Rfake' && !r4.duplicateSend && c.getLot(L.lotId).entries['00150'] === 16.7, JSON.stringify(r4));
     const slog = m.ss.getSheetByName('_保存ログ');
     check('保存ログ: 保存のたびに1行（入力と結果）', !!slog && slog.getLastRow() >= 5 && String(slog.getRange(slog.getLastRow(), 4).getValue()).includes('00150/16.7/dX-zzz-9'));
+    check('保存ログ: 順番待ちと処理の時間を残す', /^v150 待\d+\.\ds 処理\d+\.\ds$/.test(String(slog.getRange(slog.getLastRow(), 7).getValue())), slog.getRange(slog.getLastRow(), 7).getValue());
     // 覚えておいた結果（キャッシュ）が消えていても、同じ時刻の同じ入力が記録にあれば書かない（10/26 HEP81346）
     const tt = Date.now() - 5 * 60 * 1000, cid = 'dX-' + tt.toString(36) + '-8';
     const r5 = c.recordEntries([{ lotId: L.lotId, serial: '00160', mass: 16.4, clientId: cid, devId: 'dX' }]).results[0];

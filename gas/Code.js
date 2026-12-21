@@ -948,10 +948,14 @@ function recordEntry(payload) {
 
 // 送信待ちをまとめて保存する（通信1回で複数本）。途中でエラーになったらそこで止め、それまでの結果とエラーを返す
 // → { results: [recordEntry と同じ結果…], error: 'メッセージ' | '', errorClientId }
+// v150: 順番待ちは25秒まで（20秒では、前の保存が少し遅いだけで諦めていた。iPadは30秒で返事なしと判断するので、それより短く）。
+// 待った時間と処理にかかった時間を _保存ログ の「版」の列に残す（12/21 15:01 に1回の保存が10分かかった。どこで止まったか調べるため）
+const RECORD_LOCK_WAIT_MS = 25000;
 function recordEntries(list) {
+  const t0 = Date.now();
   const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  const out = { results: [], error: '', errorClientId: '' };
+  lock.waitLock(RECORD_LOCK_WAIT_MS);
+  const out = { results: [], error: '', errorClientId: '', waitMs: Date.now() - t0, t1: Date.now() };
   try {
     try { return recordEntriesLocked_(list, out); } finally { saveLog_(list, out); }
   } finally {
@@ -971,7 +975,8 @@ function saveLog_(list, out) {
     }
     const items = (list || []).map(function(e) { return [e.lotId, e.serial, e.mass === null ? (e.missing ? '欠番' : e.repair ? '修正' : '') : e.mass, e.clientId].join('/'); }).join(' ; ');
     const res = (out.results || []).map(function(r) { return (r.recordId || '-') + (r.duplicateSend ? '(二重)' : '') + (r.already ? '(済)' : ''); }).join(' ; ');
-    sh.appendRow([new Date(), userEmail_(), (list || []).length, items.slice(0, 5000), res.slice(0, 5000), out.error || '', 'v82']);
+    const ver = out.t1 ? 'v150 待' + (out.waitMs / 1000).toFixed(1) + 's 処理' + ((Date.now() - out.t1) / 1000).toFixed(1) + 's' : 'v150';
+    sh.appendRow([new Date(), userEmail_(), (list || []).length, items.slice(0, 5000), res.slice(0, 5000), out.error || '', ver]);
     if (sh.getLastRow() > 2200) sh.deleteRows(2, sh.getLastRow() - 2001);
   } catch (e) { console.error('保存ログに失敗: ' + e.message); }
 }
