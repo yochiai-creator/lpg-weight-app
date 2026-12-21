@@ -32,7 +32,7 @@
       scope: (C.scopes || []).join(' '), include_granted_scopes: 'true', state: state, hd: C.domain || '',
       prompt: silent ? 'none' : 'select_account'
     });
-    if (auth && auth.email) p.set('login_hint', auth.email);
+    if (auth && auth.email && silent) p.set('login_hint', auth.email);
     location.href = 'https://accounts.google.com/o/oauth2/v2/auth?' + p.toString();
   }
   window.__lpgLogin = login;
@@ -123,6 +123,8 @@
   }
   function keyLost() {
     devKey = ''; set(KEY_STORE, '');
+    // 前のログインの通行証で黙って合鍵をもらい直さないよう、通行証も消す（別のアカウントでログインし直せるように）
+    if (auth) { auth.token = ''; auth.exp = 0; set(AUTH_KEY, auth); }
     if (!document.getElementById('pwaLogin')) showLogin('このiPadの合鍵が使えなくなりました。ログインし直してください');
   }
   function runByKey(fn, arg) {

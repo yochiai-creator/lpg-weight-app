@@ -1,0 +1,50 @@
+[debug] [2026-12-21T02:52:25.096Z] ----------------------------------------------------------------------
+[debug] [2026-12-21T02:52:25.098Z] Command:       /opt/node22/bin/node /opt/node22/bin/firebase deploy --only hosting --project rapid-clover-499418-s0
+[debug] [2026-12-21T02:52:25.098Z] CLI Version:   16.0.1
+[debug] [2026-12-21T02:52:25.098Z] Platform:      linux
+[debug] [2026-12-21T02:52:25.098Z] Node Version:  v22.23.5
+[debug] [2026-12-21T02:52:25.099Z] Detected Agent: claude-code_2-1-353_agent
+[debug] [2026-12-21T02:52:25.099Z] Time:          Mon Dec 21 2026 02:52:25 GMT+0000 (Coordinated Universal Time)
+[debug] [2026-12-21T02:52:25.099Z] ----------------------------------------------------------------------
+[debug] 
+[debug] [2026-12-21T02:52:25.110Z] >>> [apiv2][query] GET https://firebase-public.firebaseio.com/cli.json [none]
+[debug] [2026-12-21T02:52:27.080Z] > command requires scopes: ["email","openid","https://www.googleapis.com/auth/cloudplatformprojects.readonly","https://www.googleapis.com/auth/firebase","https://www.googleapis.com/auth/cloud-platform"]
+[debug] [2026-12-21T02:52:27.081Z] > authorizing via signed-in user (y.ochiai@nodagumi40.com)
+[debug] [2026-12-21T02:52:27.081Z] [iam] checking project rapid-clover-499418-s0 for permissions ["firebase.projects.get","firebasehosting.sites.update"]
+[debug] [2026-12-21T02:52:27.082Z] Checked if tokens are valid: false, expires at: 1797755650366
+[debug] [2026-12-21T02:52:27.082Z] Checked if tokens are valid: false, expires at: 1797755650366
+[debug] [2026-12-21T02:52:27.082Z] > refreshing access token with scopes: []
+[debug] [2026-12-21T02:52:27.083Z] >>> [apiv2][query] POST https://www.googleapis.com/oauth2/v3/token [none]
+[debug] [2026-12-21T02:52:27.083Z] >>> [apiv2][body] POST https://www.googleapis.com/oauth2/v3/token [omitted]
+[debug] [2026-12-21T02:52:27.244Z] *** [apiv2] error from fetch(https://firebase-public.firebaseio.com/cli.json, {"headers":{},"method":"GET","dispatcher":{"_events":{},"_eventsCount":0}}): Error: Request was cancelled.
+[warn] ⚠  Unable to fetch the CLI MOTD and remote config. This is not a fatal error, but may indicate an issue with your network connection. 
+[debug] [2026-12-21T02:52:27.245Z] Failed to fetch MOTD FirebaseError: Failed to make request to https://firebase-public.firebaseio.com/cli.json
+[debug] [2026-12-21T02:52:27.334Z] <<< [apiv2][status] POST https://www.googleapis.com/oauth2/v3/token 400
+[debug] [2026-12-21T02:52:27.334Z] <<< [apiv2][body] POST https://www.googleapis.com/oauth2/v3/token [omitted]
+[error] Authentication Error: Your credentials are no longer valid. Please run firebase login --reauth
+
+For CI servers and headless environments, generate a new token with firebase login:ci
+[error] Authentication Error: Your credentials are no longer valid. Please run firebase login --reauth
+
+For CI servers and headless environments, generate a new token with firebase login:ci
+[debug] [2026-12-21T02:52:27.334Z] [iam] error while checking permissions, command may fail: Authentication Error: Your credentials are no longer valid. Please run firebase login --reauth
+
+For CI servers and headless environments, generate a new token with firebase login:ci
+[debug] [2026-12-21T02:52:27.335Z] Checked if tokens are valid: false, expires at: 1797755650366
+[debug] [2026-12-21T02:52:27.335Z] Checked if tokens are valid: false, expires at: 1797755650366
+[debug] [2026-12-21T02:52:27.335Z] > refreshing access token with scopes: []
+[debug] [2026-12-21T02:52:27.336Z] >>> [apiv2][query] POST https://www.googleapis.com/oauth2/v3/token [none]
+[debug] [2026-12-21T02:52:27.336Z] >>> [apiv2][body] POST https://www.googleapis.com/oauth2/v3/token [omitted]
+[debug] [2026-12-21T02:52:27.392Z] <<< [apiv2][status] POST https://www.googleapis.com/oauth2/v3/token 400
+[debug] [2026-12-21T02:52:27.392Z] <<< [apiv2][body] POST https://www.googleapis.com/oauth2/v3/token [omitted]
+[error] Authentication Error: Your credentials are no longer valid. Please run firebase login --reauth
+
+For CI servers and headless environments, generate a new token with firebase login:ci
+[error] Authentication Error: Your credentials are no longer valid. Please run firebase login --reauth
+
+For CI servers and headless environments, generate a new token with firebase login:ci
+[debug] [2026-12-21T02:52:27.392Z] Authentication Error: Your credentials are no longer valid. Please run firebase login --reauth
+
+For CI servers and headless environments, generate a new token with firebase login:ci
+[error] 
+[error] Error: Assertion failed: resolving hosting target of a site with no site name or target name. This should have caused an error earlier
