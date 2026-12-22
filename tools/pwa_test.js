@@ -21,7 +21,7 @@ const check = (name, ok, detail) => { results.push({ name, ok }); console.log((o
   ctx.setup();
   ctx.createLot({ prefix: 'HPW', start: '45001', kind: '50kg' });
   const calls = [];
-  let down = false, expired = false, email = 'tester@nodagumi40.com';
+  let down = false, expired = false, refuseSerial = '', email = 'tester@nodagumi40.com';
   const browser = await chromium.launch(fs.existsSync('/opt/pw-browsers/chromium') ? {} : {});
   const context = await browser.newContext({ viewport: { width: 1180, height: 820 } });
   // このテストは「受付口なし（Apps Script API に直接）」の動きを見る（受付口あり＝合鍵は tools/gateway_test.js）
@@ -33,6 +33,14 @@ const check = (name, ok, detail) => { results.push({ name, ok }); console.log((o
     if (expired || r.request().headers()['authorization'] !== 'Bearer tok-1') return r.fulfill({ status: 401, json: { error: { code: 401, message: 'auth' } } });
     const b = JSON.parse(r.request().postData());
     calls.push(b.function);
+    if (refuseSerial && b.function === 'recordEntries') {   // この番号だけサーバーが断る（完了済みロットへの入力）
+      const out = { results: [], error: '', errorClientId: '' };
+      for (const e of b.parameters[0]) {
+        if (e.serial === refuseSerial) { out.error = 'このロットは完了済みです: HPW45001'; out.errorClientId = e.clientId; break; }
+        out.results.push(ctx.recordEntries([e]).results[0]);
+      }
+      return r.fulfill({ json: { done: true, response: { result: JSON.parse(JSON.stringify(out)) } } });
+    }
     try { const v = ctx[b.function].apply(ctx, b.parameters || []); r.fulfill({ json: { done: true, response: { '@type': 'type.googleapis.com/google.apps.script.v1.ExecutionResponse', result: JSON.parse(JSON.stringify(v === undefined ? null : v)) } } }); }
     catch (e) { r.fulfill({ json: { done: true, error: { code: 3, message: 'ScriptError', details: [{ errorMessage: e.message, errorType: 'ScriptError' }] } } }); }
   });
@@ -156,6 +164,25 @@ const check = (name, ok, detail) => { results.push({ name, ok }); console.log((o
     check('開き直したあと、送信待ちの番号を入れると「入力済み」と出る（ダブりにしない）', nt.includes('入力済み'), nt);
     await p.keyboard.press('Escape').catch(() => {});
     down = false;
+    await p.close(); }
+
+  // 断られた入力はよけて、後ろの入力は送り続ける。閉じて開き直しても残っていて、「破棄」で消せる（12/21 16:41 の1本で549本が止まった）
+  { await freshAuth(); refuseSerial = '45050';
+    p = await open();
+    await p.selectOption('#fWorker', { index: 1 });
+    await p.evaluate(() => { const c = document.getElementById('dateOkMode'); c.checked = false; c.dispatchEvent(new Event('change')); });
+    await p.click('#btnStart'); await p.waitForTimeout(300);
+    const k = async s => { for (const c of s) await p.keyboard.press('Numpad' + c); await p.waitForTimeout(400); };
+    const before = lg().length;
+    await p.evaluate(() => { const c = document.getElementById('shortMode'); if (c.checked) { c.checked = false; c.dispatchEvent(new Event('change')); } });
+    await k('050'); await k('341'); await k('051'); await k('342'); await p.waitForTimeout(1500);
+    check('断られた1本はよけて、次の入力は保存される', lg().length === before + 1 && lg().some(r => String(r[4]).endsWith('5051')) && (await p.textContent('#queue')).includes('送れなかった入力 1 本'), before + ' ' + JSON.stringify(lg().map(r => r[4])) + ' ' + await p.textContent('#queue'));
+    await p.close(); refuseSerial = '';
+    p = await open();
+    check('閉じて開き直しても、よけた入力は残っていて知らせる', (await p.textContent('#queue')).includes('送れなかった入力 1 本') && await p.isVisible('#unsentAlarm'), await p.textContent('#queue'));
+    await p.selectOption('#fWorker', { index: 1 }); await p.click('#btnStart'); await p.waitForTimeout(300);
+    await p.click('#queue .rejDrop'); await p.waitForTimeout(800);
+    check('「この入力を破棄」で消え、iPadからも消える', !(await p.textContent('#queue')).includes('送れなかった') && await p.evaluate(() => !localStorage.getItem('lpg.rejected')), await p.textContent('#queue'));
     await p.close(); }
 
   // ログインの期限切れ: 前にログインした人なら、黙ってログインし直す（prompt=none）

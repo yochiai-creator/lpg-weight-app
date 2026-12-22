@@ -1184,6 +1184,40 @@ function check(name, ok, detail) {
     check('サーバーの一時エラー: 自動で送り直して保存する', fails === 2 && (await p9.textContent('#queue')).includes('すべて保存済み') && c.getLot(L.lotId).entries['00105'] === 16.7, fails + ' / ' + await p9.textContent('#queue'));
     await p9.close();
   }
+  // ---- 断られた入力（完了済み・見るだけ）はよけて、後ろの入力は送り続ける（12/21 16:41 の1本で549本が翌日まで止まった）
+  {
+    const m = load(), c = m.ctx; c.setup();
+    const L = c.createLot({ prefix: 'RJ', start: '00101', kind: '20kg' });
+    const pr = await browser.newPage({ viewport: { width: 1180, height: 820 } });
+    pr.on('pageerror', e => check('ページでJSエラーなし(断られた入力)', false, e.message));
+    let refused = 0;
+    await pr.exposeFunction('__gas', (fn, arg) => {
+      if (fn === 'recordEntries') {
+        const list = JSON.parse(arg), out = { results: [], error: '', errorClientId: '' };
+        for (const e of list) {
+          if (e.serial === '00105') { refused++; out.error = 'このロットは完了済みです: ' + L.lotId; out.errorClientId = e.clientId; break; }
+          out.results.push(c.recordEntries([e]).results[0]);
+        }
+        return JSON.stringify({ v: JSON.parse(JSON.stringify(out)) });
+      }
+      try { const v = c[fn](JSON.parse(arg)); return JSON.stringify({ v: JSON.parse(JSON.stringify(v === undefined ? null : v)) }); } catch (e) { return JSON.stringify({ err: e.message }); }
+    });
+    await pr.setContent(html.replace('<head>', '<head><script>window.__sendTimeoutMs = 500;</script>')); await pr.waitForTimeout(500);
+    await pr.evaluate(() => { const c = document.getElementById('dateOkMode'); c.checked = false; c.dispatchEvent(new Event('change')); });
+    await pr.selectOption('#fWorker', '山田'); await pr.fill('#fDevice', 'x');
+    await pr.click('#btnStart'); await pr.waitForTimeout(200);
+    const key = async s => { for (const ch of s) await pr.keyboard.press('Numpad' + ch); await pr.waitForTimeout(250); };
+    await key('105'); await key('167'); await key('106'); await key('168'); await key('107'); await key('169');
+    await pr.waitForTimeout(1500);
+    const ent = c.getLot(L.lotId).entries;
+    const qt = await pr.textContent('#queue');
+    check('断られた入力: 1本だけよけて、後ろの入力は送り続ける', refused === 1 && ent['00106'] === 16.8 && ent['00107'] === 16.9 && ent['00105'] === undefined && qt.includes('送れなかった入力 1 本') && qt.includes('完了済み'), [refused, JSON.stringify(ent), qt].join(' / '));
+    check('断られた入力: 赤い帯で「再送」か「破棄」を押すよう知らせる', await pr.isVisible('#unsentAlarm') && (await pr.textContent('#unsentAlarmText')).includes('この入力を破棄'), await pr.textContent('#unsentAlarmText'));
+    await pr.click('#queue .rejDrop'); await pr.waitForTimeout(800);
+    const qt2 = await pr.textContent('#queue');
+    check('断られた入力: 「破棄」で消え、帯も消える', !qt2.includes('送れなかった') && await pr.isHidden('#unsentAlarm'), qt2);
+    await pr.close();
+  }
   // ---- このiPadにまだ送れていない入力があるロットは完了にできない（11/4）
   {
     const m = load(), c = m.ctx; c.setup();

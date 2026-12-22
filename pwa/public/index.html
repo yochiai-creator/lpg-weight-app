@@ -291,6 +291,7 @@
   #unsentAlarm { position: sticky; top: 0; z-index: 9000; background: var(--ng); color: #fff; padding: 10px 16px;
     font-weight: 700; font-size: 16px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
   .queue.err { color: var(--ng); font-weight: 600; }
+  .queue .rej { color: var(--ng); font-weight: 600; margin-top: 4px; }
 
   dialog { border: 0; border-radius: 14px; padding: 20px; width: min(560px, 94vw); }
   dialog::backdrop { background: rgba(20, 26, 60, .45); }
@@ -320,7 +321,7 @@
 <div class="sp-sub">読み込み中…</div></div>
 <script>window.SPLASH_T0 = Date.now();</script>
 <header>
-  <h1>LPG容器 質量入力 <span style="font-size:12px;font-weight:400;opacity:.7">v148（送れていない入力が30分・100本を超えたら赤く知らせる）</span></h1>
+  <h1>LPG容器 質量入力 <span style="font-size:12px;font-weight:400;opacity:.7">v150（断られた入力はよけて、ほかの入力は送り続ける）</span></h1>
   <span class="user" id="workerBadge"></span>
   <span class="user" id="user"></span>
   <button id="btnHome" class="hidden" tabindex="-1">ロット一覧へ</button>
@@ -567,6 +568,7 @@
     viewLotId: null,
     lastMass: null,
     queue: [], sending: false, sendError: null,
+    rejected: [],      // サーバーが断った入力（完了済み・見るだけなど）。よけておき、ほかの入力は送り続ける（v150）
     pending: {}, errors: {},  // key: lotId|serial
     saved: [],         // サーバー保存済み { recordId, lotId, serial }
     lastKey: null,
@@ -1832,6 +1834,52 @@
     setNotice('前回送れていない入力 ' + S.queue.length + ' 本を送ります（一覧に出ています。入れ直さないでください）', 'warn');
     pump();
   }
+  // ---------- 断られた入力をよけておく（v150） ----------
+  // 12/21 16:41 完了済みロットへの1本が断られ、その後ろの549本が翌日11時まで止まった。12/22 15:29 も「見るだけ」で同じ。
+  // 断られた入力は列から外してここに残し（iPadにも保存）、ほかの入力は送り続ける。人が「再送」か「破棄」を選ぶ
+  const REJECTED_KEY = 'lpg.rejected';
+  function saveRejected() {
+    try { if (S.rejected.length) localStorage.setItem(REJECTED_KEY, JSON.stringify(S.rejected)); else localStorage.removeItem(REJECTED_KEY); } catch (e) { /* 残せなくても画面には出る */ }
+  }
+  function restoreRejected() {
+    let r = [];
+    try { r = JSON.parse(localStorage.getItem(REJECTED_KEY) || '[]'); } catch (e) { r = []; }
+    if (!Array.isArray(r)) return;
+    r.forEach(function(x) { if (x && x.e && x.e.lotId) { S.rejected.push(x); S.errors[x.e.lotId + '|' + x.e.serial] = true; } });
+    if (S.rejected.length) renderQueue();
+  }
+  function entryLabel(e) {
+    const l = lotById(e.lotId);
+    const m = e.missing ? '欠番' : e.repair ? '修正' : (typeof e.mass === 'number' ? e.mass : '');
+    return (l ? l.prefix : e.lotId) + e.serial + (m === '' ? '' : ' ' + m);
+  }
+  function setAside(msg) {
+    const e = S.queue.shift();
+    saveQueue();
+    const key = e.lotId + '|' + e.serial;
+    S.pending[key]--; if (!S.pending[key]) delete S.pending[key];
+    S.errors[key] = true;
+    S.rejected.push({ e: e, msg: String(msg || ''), t: Date.now() });
+    saveRejected();
+    beep(false);
+    setNotice('送れなかった入力をよけました: ' + entryLabel(e) + '（' + msg + '）。入力欄の下で「再送」か「破棄」を選んでください。ほかの入力はそのまま送ります', 'err');
+  }
+  function rejRetry() {
+    const r = S.rejected.shift(); if (!r) return;
+    saveRejected();
+    const key = r.e.lotId + '|' + r.e.serial;
+    S.pending[key] = (S.pending[key] || 0) + 1;
+    S.queue.push(r.e);   // 送信中の分と順番が混ざらないよう後ろに付ける（入力日時は入れた時刻のまま）
+    saveQueue();
+    renderQueue(); pump();
+  }
+  function rejDrop() {
+    const r = S.rejected.shift(); if (!r) return;
+    saveRejected();
+    delete S.errors[r.e.lotId + '|' + r.e.serial];
+    call('getLot', r.e.lotId).then(function(l) { const cur = lotById(l.lotId); if (cur) cur.entries = l.entries; render(); }).catch(function() { /* 一覧は次に開いたときに直る */ });
+    render(); renderQueue();
+  }
   // このiPadの入力の控え（新しい1500本）。サーバーに届いたかどうかも付ける。何かあってもここから送り直せる
   const DEVLOG_KEY = 'lpg.devlog', DEVLOG_MAX = 1500;
   let devlog = [];
@@ -1952,6 +2000,13 @@
       clearTimeout(sendTimer); sendTimeouts = 0; autoRetrying = false;
       S.sending = false;
       (out.results || []).forEach(function(res, i) { done1(batch[i], res); });
+      // 断られた入力（完了済み・見るだけなど）は列からよけて、残りは送り続ける（v150）
+      if (out.error && REFUSED_RE.test(out.error) && S.queue.length && (!out.errorClientId || S.queue[0].clientId === out.errorClientId)) {
+        errlogAdd(out.error);
+        setAside(out.error);
+        render(); renderQueue(); pump();
+        return;
+      }
       if (out.error) {
         fail(out.error);
         // サーバーが断った入力（完了済み・見るだけ・範囲外など）は人が決める。Googleの一時的なエラー（接続できない・時間切れ）は自動で送り直す（11/4 10:34 に止まったまま5時間たまった）
@@ -2024,6 +2079,15 @@
       q.className = 'queue';
       q.textContent = S.queue.length ? '送信中 ' + S.queue.length + ' 件…' : 'すべて保存済み';
     }
+    if (S.rejected.length) {
+      const r = S.rejected[0];
+      const d = document.createElement('div'); d.className = 'rej';
+      d.appendChild(document.createTextNode('送れなかった入力 ' + S.rejected.length + ' 本: ' + entryLabel(r.e) + '（' + r.msg + '）　'));
+      const b1 = document.createElement('button'); b1.className = 'btn rejRetry'; b1.textContent = '再送'; b1.tabIndex = -1; b1.onclick = rejRetry;
+      const b2 = document.createElement('button'); b2.className = 'btn sec rejDrop'; b2.textContent = 'この入力を破棄'; b2.tabIndex = -1; b2.onclick = rejDrop;
+      d.appendChild(b1); d.appendChild(document.createTextNode(' ')); d.appendChild(b2);
+      q.appendChild(d);
+    }
     if (typeof checkUnsent === 'function') try { checkUnsent(); } catch (e) { /* 警告が出せなくても入力は続く */ }
   }
 
@@ -2044,10 +2108,14 @@
     const n = S.queue.length, old = oldestUnsent();
     const mins = old ? Math.floor((Date.now() - old) / 60000) : 0;
     const on = n > 0 && (n >= UNSENT_MAX || mins >= UNSENT_MIN);
+    const rej = S.rejected.length;
     const box = $('unsentAlarm');
-    if (!on) { if (!box.classList.contains('hidden')) box.classList.add('hidden'); return; }
-    $('unsentAlarmText').textContent = '⚠ 送れていない入力が ' + n + ' 本あります（いちばん古いのは ' + mins + ' 分前）。電波を確かめてください。' +
-      '入力はこのiPadに残っています。アプリを消したり、Safari のデータを消したりしないでください';
+    if (!on && !rej) { if (!box.classList.contains('hidden')) box.classList.add('hidden'); return; }
+    const parts = [];
+    if (rej) parts.push('⚠ 送れなかった入力が ' + rej + ' 本あります（' + entryLabel(S.rejected[0].e) + '：' + S.rejected[0].msg + '）。入力欄の下の「再送」か「この入力を破棄」を押してください');
+    if (on) parts.push('⚠ 送れていない入力が ' + n + ' 本あります（いちばん古いのは ' + mins + ' 分前）。電波を確かめてください。' +
+      '入力はこのiPadに残っています。アプリを消したり、Safari のデータを消したりしないでください');
+    $('unsentAlarmText').textContent = parts.join('　');
     box.classList.remove('hidden');
   }
   setInterval(checkUnsent, 15000);
@@ -2505,6 +2573,7 @@
 
   loadCachedBoot();
   restoreQueue();
+  restoreRejected();
   loadHome().then(hideSplash, hideSplash);
   setTimeout(hideSplash, 15000);   // 何があっても15秒で消す
   pollClaims();
