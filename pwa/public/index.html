@@ -321,7 +321,7 @@
 <div class="sp-sub">読み込み中…</div></div>
 <script>window.SPLASH_T0 = Date.now();</script>
 <header>
-  <h1>LPG容器 質量入力 <span style="font-size:12px;font-weight:400;opacity:.7">v151（断られた入力はよけて送り続ける・止まっている間も理由を知らせる）</span></h1>
+  <h1>LPG容器 質量入力 <span style="font-size:12px;font-weight:400;opacity:.7">v152（断られた入力はよけて送り続ける・止まっている間も理由を知らせる）</span></h1>
   <span class="user" id="workerBadge"></span>
   <span class="user" id="user"></span>
   <button id="btnHome" class="hidden" tabindex="-1">ロット一覧へ</button>
@@ -1036,7 +1036,7 @@
     return S.lots.filter(function(l) {
       const c = countOf(l);
       return c.filled + c.missing >= c.size && !lockedBy(l) && (!kindFilter || (l.kind || 'その他') === kindFilter) &&
-        !S.queue.some(function(q) { return q.lotId === l.lotId; });
+        !S.queue.some(function(q) { return q.lotId === l.lotId; }) && !S.rejected.some(function(r) { return r.e.lotId === l.lotId; });
     });
   }
   function fullMarks(l) {
@@ -1081,6 +1081,7 @@
     const btn = this, ids = fullChecked();
     if (!ids.length) return;
     if (S.sendError) { $('fullMsg').className = 'msg err'; $('fullMsg').textContent = '保存に失敗している入力があります。送り終わってから完了してください'; return; }
+    if (S.rejected.some(function(r) { return ids.indexOf(r.e.lotId) >= 0; })) { $('fullMsg').className = 'msg err'; $('fullMsg').textContent = '送れなかった入力（よけた分）があるロットがあります。入力欄の下で「再送」か「破棄」を選んでから完了してください'; return; }
     if (!armed(btn, 'もう一度押すと ' + ids.length + 'ロットを完了')) {
       $('fullMsg').className = 'msg'; $('fullMsg').textContent = ids.length + 'ロットを完了にします。よければもう一度押してください';
       return;
@@ -1366,6 +1367,7 @@
   function devlogUnsent() {
     const queued = {};
     S.queue.forEach(function(q) { queued[q.clientId] = 1; });
+    S.rejected.forEach(function(r) { queued[r.e.clientId] = 1; });   // よけた入力は「再送」で送る（二重に積まない）
     return devlog.filter(function(x) { return !x.ok && !queued[x.e.clientId]; });
   }
   $('btnDevlog').onclick = function() {
@@ -1479,7 +1481,8 @@
   }
   $('dSave').onclick = function() {
     // このiPadにまだ送れていない入力があるロットは完了にしない（11/4: 送れないまま表だけ埋まって見え、足りないまま完了になった）
-    const unsent = S.queue.filter(function(q) { return q.lotId === doneLot.lotId; }).length;
+    const unsent = S.queue.filter(function(q) { return q.lotId === doneLot.lotId; }).length +
+      S.rejected.filter(function(r) { return r.e.lotId === doneLot.lotId; }).length;   // よけた入力があるロットも完了にしない（v152）
     if (unsent || S.sendError) {
       $('dlgMsg').className = 'msg err';
       $('dlgMsg').textContent = unsent ? 'このロットにまだ送れていない入力が ' + unsent + ' 本あります。「すべて保存済み」になってから完了してください' :
@@ -1853,31 +1856,46 @@
     const m = e.missing ? '欠番' : e.repair ? '修正' : (typeof e.mass === 'number' ? e.mass : '');
     return (l ? l.prefix : e.lotId) + e.serial + (m === '' ? '' : ' ' + m);
   }
+  // ロットごと断られた（完了済み・削除・ロットが見つからない）ときは、そのロットの送信待ちを全部いっしょによける（1本ずつ断られて何百回も押さないように）
+  const LOT_REFUSED_RE = /完了済み|ロットが見つかりません|削除/;
   function setAside(msg) {
-    const e = S.queue.shift();
+    const first = S.queue[0];
+    const lotWide = LOT_REFUSED_RE.test(String(msg || ''));
+    const out = [], keep = [];
+    S.queue.forEach(function(e, i) { (i === 0 || (lotWide && e.lotId === first.lotId) ? out : keep).push(e); });
+    out.forEach(function(e) {
+      const key = e.lotId + '|' + e.serial;
+      S.pending[key]--; if (!S.pending[key]) delete S.pending[key];
+      S.errors[key] = true;
+      S.rejected.push({ e: e, msg: String(msg || ''), t: Date.now() });
+    });
+    saveRejected();   // よけた方を先に残す（後の保存が失敗しても、送信待ちとよけた方のどちらかには残る）
+    S.queue = keep;
     saveQueue();
-    const key = e.lotId + '|' + e.serial;
-    S.pending[key]--; if (!S.pending[key]) delete S.pending[key];
-    S.errors[key] = true;
-    S.rejected.push({ e: e, msg: String(msg || ''), t: Date.now() });
-    saveRejected();
     beep(false);
-    setNotice('送れなかった入力をよけました: ' + entryLabel(e) + '（' + msg + '）。入力欄の下で「再送」か「破棄」を選んでください。ほかの入力はそのまま送ります', 'err');
+    setNotice('送れなかった入力をよけました: ' + entryLabel(first) + (out.length > 1 ? ' ほか同じロットの ' + (out.length - 1) + ' 本' : '') + '（' + msg + '）。入力欄の下で「再送」か「破棄」を選んでください。ほかの入力はそのまま送ります', 'err');
+  }
+  // 先頭と同じロット・同じ理由の分をまとめて扱う
+  function rejGroup() {
+    const r0 = S.rejected[0]; if (!r0) return [];
+    return S.rejected.filter(function(r) { return r.e.lotId === r0.e.lotId && r.msg === r0.msg; });
   }
   function rejRetry() {
-    const r = S.rejected.shift(); if (!r) return;
+    const g = rejGroup(); if (!g.length) return;
+    S.queue = S.queue.concat(g.map(function(r) { return r.e; }));   // 送信中の分と順番が混ざらないよう後ろに付ける（入力日時は入れた時刻のまま）
+    g.forEach(function(r) { const key = r.e.lotId + '|' + r.e.serial; S.pending[key] = (S.pending[key] || 0) + 1; });
+    saveQueue();   // 送信待ちを先に残す
+    S.rejected = S.rejected.filter(function(r) { return g.indexOf(r) < 0; });
     saveRejected();
-    const key = r.e.lotId + '|' + r.e.serial;
-    S.pending[key] = (S.pending[key] || 0) + 1;
-    S.queue.push(r.e);   // 送信中の分と順番が混ざらないよう後ろに付ける（入力日時は入れた時刻のまま）
-    saveQueue();
     renderQueue(); pump();
   }
   function rejDrop() {
-    const r = S.rejected.shift(); if (!r) return;
+    const g = rejGroup(); if (!g.length) return;
+    if (g.length > 1 && !window.confirm('送れなかった入力 ' + g.length + ' 本（' + entryLabel(g[0].e) + ' ほか）を破棄します。よろしいですか？')) return;
+    S.rejected = S.rejected.filter(function(r) { return g.indexOf(r) < 0; });
     saveRejected();
-    delete S.errors[r.e.lotId + '|' + r.e.serial];
-    call('getLot', r.e.lotId).then(function(l) { const cur = lotById(l.lotId); if (cur) cur.entries = l.entries; render(); }).catch(function() { /* 一覧は次に開いたときに直る */ });
+    g.forEach(function(r) { delete S.errors[r.e.lotId + '|' + r.e.serial]; });
+    call('getLot', g[0].e.lotId).then(function(l) { const cur = lotById(l.lotId); if (cur) cur.entries = l.entries; render(); }).catch(function() { /* 一覧は次に開いたときに直る */ });
     render(); renderQueue();
   }
   // このiPadの入力の控え（新しい1500本）。サーバーに届いたかどうかも付ける。何かあってもここから送り直せる
@@ -1974,6 +1992,10 @@
       saveQueue();
       if (res.recordId || res.duplicateSend || res.already) devlogSaved(e.clientId);
       S.pending[key]--; if (!S.pending[key]) delete S.pending[key];
+      // 同じ容器の入力が後から保存できたら、よけておいた古い入力は要らない（古い値を後で再送して上書きしないように。v152）
+      const before = S.rejected.length;
+      S.rejected = S.rejected.filter(function(r) { return r.e.lotId + '|' + r.e.serial !== key; });
+      if (S.rejected.length !== before) saveRejected();
       delete S.errors[key];   // 送り直して保存できたら赤を消す
       if (res.recordId) S.saved.push({ recordId: res.recordId, lotId: e.lotId, serial: e.serial, mass: res.mass });
       if (S.saved.length > 50) S.saved.shift();
@@ -2002,7 +2024,7 @@
       S.sending = false;
       (out.results || []).forEach(function(res, i) { done1(batch[i], res); });
       // 断られた入力（完了済み・見るだけなど）は列からよけて、残りは送り続ける（v150）
-      if (out.error && REFUSED_RE.test(out.error) && S.queue.length && (!out.errorClientId || S.queue[0].clientId === out.errorClientId)) {
+      if (out.error && REFUSED_RE.test(out.error) && !/スプレッドシートが見つかりません/.test(out.error) && S.queue.length && (!out.errorClientId || S.queue[0].clientId === out.errorClientId)) {
         errlogAdd(out.error);
         setAside(out.error);
         render(); renderQueue(); pump();
@@ -2081,11 +2103,11 @@
       q.textContent = S.queue.length ? '送信中 ' + S.queue.length + ' 件…' : 'すべて保存済み';
     }
     if (S.rejected.length) {
-      const r = S.rejected[0];
+      const r = S.rejected[0], gn = rejGroup().length;
       const d = document.createElement('div'); d.className = 'rej';
-      d.appendChild(document.createTextNode('送れなかった入力 ' + S.rejected.length + ' 本: ' + entryLabel(r.e) + '（' + r.msg + '）　'));
-      const b1 = document.createElement('button'); b1.className = 'btn rejRetry'; b1.textContent = '再送'; b1.tabIndex = -1; b1.onclick = rejRetry;
-      const b2 = document.createElement('button'); b2.className = 'btn sec rejDrop'; b2.textContent = 'この入力を破棄'; b2.tabIndex = -1; b2.onclick = rejDrop;
+      d.appendChild(document.createTextNode('送れなかった入力 ' + S.rejected.length + ' 本: ' + entryLabel(r.e) + (gn > 1 ? ' ほか同じロット ' + (gn - 1) + ' 本' : '') + '（' + r.msg + '）　'));
+      const b1 = document.createElement('button'); b1.className = 'btn rejRetry'; b1.textContent = gn > 1 ? gn + ' 本を再送' : '再送'; b1.tabIndex = -1; b1.onclick = rejRetry;
+      const b2 = document.createElement('button'); b2.className = 'btn sec rejDrop'; b2.textContent = gn > 1 ? gn + ' 本を破棄' : 'この入力を破棄'; b2.tabIndex = -1; b2.onclick = rejDrop;
       d.appendChild(b1); d.appendChild(document.createTextNode(' ')); d.appendChild(b2);
       q.appendChild(d);
     }

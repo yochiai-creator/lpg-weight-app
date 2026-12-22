@@ -1190,12 +1190,14 @@ function check(name, ok, detail) {
     const L = c.createLot({ prefix: 'RJ', start: '00101', kind: '20kg' });
     const pr = await browser.newPage({ viewport: { width: 1180, height: 820 } });
     pr.on('pageerror', e => check('ページでJSエラーなし(断られた入力)', false, e.message));
-    let refused = 0;
+    let refused = 0, lotDone = false, refuseSer = '00105';
+    const L2 = c.createLot({ prefix: 'RK', start: '00201', kind: '20kg' });
     await pr.exposeFunction('__gas', (fn, arg) => {
       if (fn === 'recordEntries') {
         const list = JSON.parse(arg), out = { results: [], error: '', errorClientId: '' };
         for (const e of list) {
-          if (e.serial === '00105') { refused++; out.error = 'このロットは完了済みです: ' + L.lotId; out.errorClientId = e.clientId; break; }
+          if (e.serial === refuseSer && !lotDone) { refused++; out.error = '石井・石井iPad が20kgを入力中のため、ほかのiPadからは20kgを入力できません（見るだけ）'; out.errorClientId = e.clientId; break; }
+          if (lotDone && e.lotId === L.lotId) { refused++; out.error = 'このロットは完了済みです: ' + L.lotId; out.errorClientId = e.clientId; break; }
           out.results.push(c.recordEntries([e]).results[0]);
         }
         return JSON.stringify({ v: JSON.parse(JSON.stringify(out)) });
@@ -1211,11 +1213,26 @@ function check(name, ok, detail) {
     await pr.waitForTimeout(1500);
     const ent = c.getLot(L.lotId).entries;
     const qt = await pr.textContent('#queue');
-    check('断られた入力: 1本だけよけて、後ろの入力は送り続ける', refused === 1 && ent['00106'] === 16.8 && ent['00107'] === 16.9 && ent['00105'] === undefined && qt.includes('送れなかった入力 1 本') && qt.includes('完了済み'), [refused, JSON.stringify(ent), qt].join(' / '));
+    check('断られた入力: 1本だけよけて、後ろの入力は送り続ける', refused === 1 && ent['00106'] === 16.8 && ent['00107'] === 16.9 && ent['00105'] === undefined && qt.includes('送れなかった入力 1 本') && qt.includes('見るだけ'), [refused, JSON.stringify(ent), qt].join(' / '));
     check('断られた入力: 赤い帯で「再送」か「破棄」を押すよう知らせる', await pr.isVisible('#unsentAlarm') && (await pr.textContent('#unsentAlarmText')).includes('この入力を破棄'), await pr.textContent('#unsentAlarmText'));
     await pr.click('#queue .rejDrop'); await pr.waitForTimeout(800);
     const qt2 = await pr.textContent('#queue');
     check('断られた入力: 「破棄」で消え、帯も消える', !qt2.includes('送れなかった') && await pr.isHidden('#unsentAlarm'), qt2);
+    // 同じ容器を後から入れ直して保存できたら、よけておいた古い入力は消える（古い値を後で再送して上書きしない）
+    refuseSer = '00111'; await key('111'); await key('161'); await pr.waitForTimeout(800);
+    const qa = await pr.textContent('#queue');
+    refuseSer = ''; await key('111'); await key('164'); await pr.waitForTimeout(1000);
+    const qb = await pr.textContent('#queue');
+    check('同じ容器を入れ直して保存できたら、よけておいた古い入力は消える', qa.includes('送れなかった入力 1 本') && !qb.includes('送れなかった') && c.getLot(L.lotId).entries['00111'] === 16.4, qa + ' → ' + qb);
+    lotDone = true;
+    // ロットごと断られた（完了済み）ときは、そのロットの送信待ちをまとめてよけ、ほかのロットは送り続ける
+    await key('109'); await key('161'); await key('110'); await key('162'); await key('201'); await key('163');
+    await pr.waitForTimeout(1500);
+    const qt3 = await pr.textContent('#queue');
+    check('ロットごと断られたら、そのロットの分をまとめてよけ、ほかのロットは送る', qt3.includes('ほか同じロット') && c.getLot(L2.lotId).entries['00201'] === 16.3, qt3 + ' / ' + JSON.stringify(c.getLot(L2.lotId).entries));
+    pr.on('dialog', d => d.accept());
+    await pr.click('#queue .rejDrop'); await pr.waitForTimeout(800);
+    check('まとめて破棄（確認してから）', !(await pr.textContent('#queue')).includes('送れなかった'), await pr.textContent('#queue'));
     await pr.close();
   }
   // ---- このiPadにまだ送れていない入力があるロットは完了にできない（11/4）
