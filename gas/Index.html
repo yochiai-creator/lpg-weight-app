@@ -311,7 +311,7 @@
 <div class="sp-sub">読み込み中…</div></div>
 <script>window.SPLASH_T0 = Date.now();</script>
 <header>
-  <h1>LPG容器 質量入力 <span style="font-size:12px;font-weight:400;opacity:.7">v152（断られた入力はよけて送り続ける・止まっている間も理由を知らせる）</span></h1>
+  <h1>LPG容器 質量入力 <span style="font-size:12px;font-weight:400;opacity:.7">v153（断られた入力はよけて送り続ける・止まっている間も理由を知らせる）</span></h1>
   <span class="user" id="workerBadge"></span>
   <span class="user" id="user"></span>
   <button id="btnHome" class="hidden" tabindex="-1">ロット一覧へ</button>
@@ -1841,6 +1841,8 @@
     r.forEach(function(x) { if (x && x.e && x.e.lotId) { S.rejected.push(x); S.errors[x.e.lotId + '|' + x.e.serial] = true; } });
     if (S.rejected.length) renderQueue();
   }
+  // 入れた時刻（clientId = 端末の印-時刻-連番）
+  function enteredT(e) { const p = String(e.clientId || '').split('-'); return p.length === 3 ? parseInt(p[1], 36) || 0 : 0; }
   function entryLabel(e) {
     const l = lotById(e.lotId);
     const m = e.missing ? '欠番' : e.repair ? '修正' : (typeof e.mass === 'number' ? e.mass : '');
@@ -1984,9 +1986,9 @@
       S.pending[key]--; if (!S.pending[key]) delete S.pending[key];
       // 同じ容器の入力が後から保存できたら、よけておいた古い入力は要らない（古い値を後で再送して上書きしないように。v152）
       const before = S.rejected.length;
-      S.rejected = S.rejected.filter(function(r) { return r.e.lotId + '|' + r.e.serial !== key; });
+      S.rejected = S.rejected.filter(function(r) { return r.e.lotId + '|' + r.e.serial !== key || enteredT(r.e) > enteredT(e); });   // 保存できた入力より新しいものは残す（v153）
       if (S.rejected.length !== before) saveRejected();
-      delete S.errors[key];   // 送り直して保存できたら赤を消す
+      if (!S.rejected.some(function(r) { return r.e.lotId + '|' + r.e.serial === key; })) delete S.errors[key];   // 送り直して保存できたら赤を消す
       if (res.recordId) S.saved.push({ recordId: res.recordId, lotId: e.lotId, serial: e.serial, mass: res.mass });
       if (S.saved.length > 50) S.saved.shift();
       const ml = lotById(e.lotId);
