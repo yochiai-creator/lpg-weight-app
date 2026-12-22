@@ -311,7 +311,7 @@
 <div class="sp-sub">読み込み中…</div></div>
 <script>window.SPLASH_T0 = Date.now();</script>
 <header>
-  <h1>LPG容器 質量入力 <span style="font-size:12px;font-weight:400;opacity:.7">v150（断られた入力はよけて、ほかの入力は送り続ける）</span></h1>
+  <h1>LPG容器 質量入力 <span style="font-size:12px;font-weight:400;opacity:.7">v151（断られた入力はよけて送り続ける・止まっている間も理由を知らせる）</span></h1>
   <span class="user" id="workerBadge"></span>
   <span class="user" id="user"></span>
   <button id="btnHome" class="hidden" tabindex="-1">ロット一覧へ</button>
@@ -1956,7 +1956,8 @@
     clearTimeout(sendTimer);
     sendTimer = setTimeout(function() { sendTimedOut(tok); }, SEND_TIMEOUT_MS);
     // たまっている分はまとめて1回で送る（通信の待ち時間を1本ずつ払わない）
-    const batch = S.queue.slice(0, 20);
+    // 1回に10本まで（20本だと約20秒かかり、順番待ちと重なると30秒の「返事なし」を超えやすかった。12/22 11:28）
+    const batch = S.queue.slice(0, 10);
     const done1 = function(e, res) {
       const key = e.lotId + '|' + e.serial;
       S.queue.shift();
@@ -2126,7 +2127,8 @@
       try { localStorage.setItem(ERRSENT_KEY, String(list[list.length - 1].t)); } catch (e) { /* 次にまた送る（サーバーで重ねない） */ }
     }).catch(function() { /* 次につながったときに送る */ }).then(function() { errSending = false; });
   }
-  setInterval(function() { if (!S.queue.length) sendErrlog(); }, 60000);
+  // 送信待ちがあっても送る（止まっている間こそ理由を知りたい。12/22 朝、石井iPadが前日夕方から止まっていたのに記録が届かず気づけなかった）
+  setInterval(sendErrlog, window.__errlogMs || 60000);
 
   // ---------- 取り消し ----------
   // 直前の入力を取り消す（確認なしですぐ取り消す。＊キー・取消ボタン）

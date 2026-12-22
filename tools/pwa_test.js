@@ -21,7 +21,7 @@ const check = (name, ok, detail) => { results.push({ name, ok }); console.log((o
   ctx.setup();
   ctx.createLot({ prefix: 'HPW', start: '45001', kind: '50kg' });
   const calls = [];
-  let down = false, expired = false, refuseSerial = '', email = 'tester@nodagumi40.com';
+  let down = false, expired = false, refuseSerial = '', busy = false, email = 'tester@nodagumi40.com';
   const browser = await chromium.launch(fs.existsSync('/opt/pw-browsers/chromium') ? {} : {});
   const context = await browser.newContext({ viewport: { width: 1180, height: 820 } });
   // このテストは「受付口なし（Apps Script API に直接）」の動きを見る（受付口あり＝合鍵は tools/gateway_test.js）
@@ -33,6 +33,7 @@ const check = (name, ok, detail) => { results.push({ name, ok }); console.log((o
     if (expired || r.request().headers()['authorization'] !== 'Bearer tok-1') return r.fulfill({ status: 401, json: { error: { code: 401, message: 'auth' } } });
     const b = JSON.parse(r.request().postData());
     calls.push(b.function);
+    if (busy && b.function === 'recordEntries') return r.fulfill({ json: { done: true, response: { result: { results: [], error: 'スプレッドシート のサービスに接続できなくなりました。', errorClientId: '' } } } });
     if (refuseSerial && b.function === 'recordEntries') {   // この番号だけサーバーが断る（完了済みロットへの入力）
       const out = { results: [], error: '', errorClientId: '' };
       for (const e of b.parameters[0]) {
@@ -183,6 +184,23 @@ const check = (name, ok, detail) => { results.push({ name, ok }); console.log((o
     await p.selectOption('#fWorker', { index: 1 }); await p.click('#btnStart'); await p.waitForTimeout(300);
     await p.click('#queue .rejDrop'); await p.waitForTimeout(800);
     check('「この入力を破棄」で消え、iPadからも消える', !(await p.textContent('#queue')).includes('送れなかった') && await p.evaluate(() => !localStorage.getItem('lpg.rejected')), await p.textContent('#queue'));
+    await p.close(); }
+
+  // 送れずに止まっている間も、送れなかった理由はサーバーに届ける（12/22 朝、止まっていたのに見張りで気づけなかった）
+  { await freshAuth(); busy = true;
+    const es = () => { const sh = ctx.SpreadsheetApp.getActiveSpreadsheet().getSheetByName('_送信エラー'); return sh ? sh.getRange(2, 1, Math.max(1, sh.getLastRow() - 1), 11).getValues().filter(r => String(r[6]).includes('サービスに接続')).length : 0; };
+    const n0 = es();
+    await context.addInitScript(() => { window.__errlogMs = 1500; window.__sendTimeoutMs = 800; });
+    p = await open();
+    await p.selectOption('#fWorker', { index: 1 });
+    await p.evaluate(() => { const c = document.getElementById('dateOkMode'); c.checked = false; c.dispatchEvent(new Event('change')); const s = document.getElementById('shortMode'); if (s.checked) { s.checked = false; s.dispatchEvent(new Event('change')); } });
+    await p.click('#btnStart'); await p.waitForTimeout(300);
+    const k = async s => { for (const c of s) await p.keyboard.press('Numpad' + c); await p.waitForTimeout(400); };
+    await k('060'); await k('341'); await p.waitForTimeout(4000);
+    const qn = await p.evaluate(() => JSON.parse(localStorage.getItem('lpg.queue') || '[]').length);
+    check('送れずに止まっている間も、理由の記録はサーバーに届く', qn === 1 && es() > n0, qn + ' / ' + n0 + '→' + es());
+    busy = false; await p.waitForTimeout(2500);
+    check('止まっていた入力は、直ったら送られる', await p.evaluate(() => !localStorage.getItem('lpg.queue')));
     await p.close(); }
 
   // ログインの期限切れ: 前にログインした人なら、黙ってログインし直す（prompt=none）
