@@ -311,7 +311,7 @@
 <div class="sp-sub">読み込み中…</div></div>
 <script>window.SPLASH_T0 = Date.now();</script>
 <header>
-  <h1>LPG容器 質量入力 <span style="font-size:12px;font-weight:400;opacity:.7">v153（断られた入力はよけて送り続ける・止まっている間も理由を知らせる）</span></h1>
+  <h1>LPG容器 質量入力 <span style="font-size:12px;font-weight:400;opacity:.7">v155（断られた入力はよけて送り続ける・止まっている間も理由を知らせる）</span></h1>
   <span class="user" id="workerBadge"></span>
   <span class="user" id="user"></span>
   <button id="btnHome" class="hidden" tabindex="-1">ロット一覧へ</button>
@@ -1886,7 +1886,7 @@
     if (g.length > 1 && !window.confirm('送れなかった入力 ' + g.length + ' 本（' + entryLabel(g[0].e) + ' ほか）を破棄します。よろしいですか？')) return;
     S.rejected = S.rejected.filter(function(r) { return g.indexOf(r) < 0; });
     saveRejected();
-    g.forEach(function(r) { delete S.errors[r.e.lotId + '|' + r.e.serial]; });
+    g.forEach(function(r) { delete S.errors[r.e.lotId + '|' + r.e.serial]; devlogSaved(r.e.clientId); });   // 破棄した分は控えからも送り直さない
     call('getLot', g[0].e.lotId).then(function(l) { const cur = lotById(l.lotId); if (cur) cur.entries = l.entries; render(); }).catch(function() { /* 一覧は次に開いたときに直る */ });
     render(); renderQueue();
   }
@@ -1905,7 +1905,8 @@
     saveDevlog();
   }
   function devlogSaved(clientId) {
-    for (let i = devlog.length - 1; i >= 0 && i >= devlog.length - 300; i--) if (devlog[i].e.clientId === clientId) { devlog[i].ok = 1; break; }
+    // 控え全部から探す（300本より前は印が付かず、溜まった分を送り終えても「届いていない」に残っていた。v154まで）
+    for (let i = devlog.length - 1; i >= 0; i--) if (devlog[i].e.clientId === clientId) { devlog[i].ok = 1; break; }
     saveDevlog();
   }
   // 送信エラーの記録（このiPadの中・新しい500件）。電波切れなどサーバーに届かなかったエラーも残る
@@ -1986,10 +1987,11 @@
       S.pending[key]--; if (!S.pending[key]) delete S.pending[key];
       // 同じ容器の入力が後から保存できたら、よけておいた古い入力は要らない（古い値を後で再送して上書きしないように。v152）
       const before = S.rejected.length;
+      S.rejected.forEach(function(r) { if (r.e.lotId + '|' + r.e.serial === key && enteredT(r.e) <= enteredT(e)) devlogSaved(r.e.clientId); });
       S.rejected = S.rejected.filter(function(r) { return r.e.lotId + '|' + r.e.serial !== key || enteredT(r.e) > enteredT(e); });   // 保存できた入力より新しいものは残す（v153）
       if (S.rejected.length !== before) saveRejected();
       if (!S.rejected.some(function(r) { return r.e.lotId + '|' + r.e.serial === key; })) delete S.errors[key];   // 送り直して保存できたら赤を消す
-      if (res.recordId) S.saved.push({ recordId: res.recordId, lotId: e.lotId, serial: e.serial, mass: res.mass });
+      if (res.recordId) S.saved.push({ recordId: res.recordId, lotId: e.lotId, serial: e.serial, mass: res.mass, t: enteredT(e) });
       if (S.saved.length > 50) S.saved.shift();
       const ml = lotById(e.lotId);
       if (ml) {
@@ -2159,6 +2161,9 @@
   function askUndo() {
     if (S.queue.length) { setNotice('送信が終わってから取り消してください（送信中 ' + S.queue.length + ' 件）', 'warn'); beep(false); render(); return; }
     const last = S.saved[S.saved.length - 1];
+    // 直前に入れたのが断られた入力なら、その前の保存済みを取り消してしまわないように止める（v155）
+    const rj = S.rejected.filter(function(r) { return enteredT(r.e) > (last && last.t || 0); }).pop();
+    if (rj) { setNotice('直前の ' + entryLabel(rj.e) + ' は送れていない入力です。取り消すなら、入力欄の下の「破棄」を押してください', 'warn'); beep(false); render(); return; }
     if (!last) { setNotice('取り消せる入力がありません', 'warn'); beep(false); render(); return; }
     S.stage = 'undo';
     handleUndoKey('Enter');

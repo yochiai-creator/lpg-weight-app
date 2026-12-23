@@ -1245,6 +1245,34 @@ function check(name, ok, detail) {
     check('まとめて破棄（確認してから）', !(await pr.textContent('#queue')).includes('送れなかった'), await pr.textContent('#queue'));
     await pr.close();
   }
+  // ---- 断られた入力のすぐ後の「直前を取消」・控えの印（v155）
+  { const m = load(), c = m.ctx; c.setup();
+    const L = c.createLot({ prefix: 'UN', start: '00101', kind: '20kg' });
+    let refuse = '', hold = true;
+    const p = await browser.newPage({ viewport: { width: 1180, height: 820 } });
+    p.on('pageerror', e => check('ページでJSエラーなし(取消と控え)', false, e.message));
+    await p.exposeFunction('__gas', (fn, arg) => {
+      if (fn === 'recordEntries') { const e = JSON.parse(arg)[0]; if (e.serial === refuse) return JSON.stringify({ v: { results: [], error: 'Aが入力中（見るだけ）', errorClientId: e.clientId } }); }
+      try { const v = c[fn](JSON.parse(arg)); return JSON.stringify({ v: JSON.parse(JSON.stringify(v === undefined ? null : v)) }); } catch (e) { return JSON.stringify({ err: e.message }); }
+    });
+    await p.setContent(html); await p.waitForTimeout(500);
+    await p.evaluate(() => { const c = document.getElementById('dateOkMode'); c.checked = false; c.dispatchEvent(new Event('change')); const m = document.getElementById('shortMode'); m.checked = false; m.dispatchEvent(new Event('change')); });
+    await p.selectOption('#fWorker', '山田'); await p.fill('#fDevice', 'x'); await p.click('#btnStart'); await p.waitForTimeout(200);
+    const key = async s => { for (const ch of s) await p.keyboard.press('Numpad' + ch); await p.waitForTimeout(250); };
+    await key('105'); await key('167'); await p.waitForTimeout(400);
+    refuse = '00106'; await key('106'); await key('168'); await p.waitForTimeout(500);
+    await p.keyboard.press('NumpadMultiply'); await p.waitForTimeout(500);
+    const e1 = c.getLot(L.lotId).entries, n1 = await p.textContent('#notice');
+    check('断られた入力のすぐ後の「直前を取消」で、別の（保存済みの）容器を取り消さない', e1['00105'] === 16.7 && n1.includes('破棄'), JSON.stringify(e1) + ' / ' + n1);
+    const unsent = async () => { await p.evaluate(() => document.getElementById('btnDevlog').click()); const t = await p.textContent('#devlogMsg'); await p.evaluate(() => document.getElementById('btnDevlog').click()); return Number((t.match(/印がないもの (\d+) 本/) || [])[1]); };
+    const u1 = await unsent();
+    await p.click('#queue .rejDrop'); await p.waitForTimeout(400);
+    const u2 = await unsent();
+    check('破棄した入力は、控えの「届いた印がないもの」に戻らない', u1 === 0 && u2 === 0, u1 + ' → ' + u2);
+    await p.keyboard.press('NumpadMultiply'); await p.waitForTimeout(500);
+    check('破棄したあとは、ふつうに直前（保存済み）を取り消せる', c.getLot(L.lotId).entries['00105'] === undefined, JSON.stringify(c.getLot(L.lotId).entries));
+    await p.close();
+  }
   // ---- よけた入力があるロットは完了にさせない
   { const m = load(), c = m.ctx; c.setup();
     const L = c.createLot({ prefix: 'GD', start: '00101', kind: '20kg' });
