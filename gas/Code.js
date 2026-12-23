@@ -975,16 +975,24 @@ function saveLog_(list, out) {
     }
     const items = (list || []).map(function(e) { return [e.lotId, e.serial, e.mass === null ? (e.missing ? '欠番' : e.repair ? '修正' : '') : e.mass, e.clientId].join('/'); }).join(' ; ');
     const res = (out.results || []).map(function(r) { return (r.recordId || '-') + (r.duplicateSend ? '(二重)' : '') + (r.already ? '(済)' : ''); }).join(' ; ');
-    const ver = out.t1 ? 'v150 待' + (out.waitMs / 1000).toFixed(1) + 's 処理' + ((Date.now() - out.t1) / 1000).toFixed(1) + 's' : 'v150';
+    const ver = out.t1 ? 'v154 待' + (out.waitMs / 1000).toFixed(1) + 's 処理' + ((Date.now() - out.t1) / 1000).toFixed(1) + 's ' + lapText_() : 'v154';
     sh.appendRow([new Date(), userEmail_(), (list || []).length, items.slice(0, 5000), res.slice(0, 5000), out.error || '', ver]);
     if (sh.getLastRow() > 2200) sh.deleteRows(2, sh.getLastRow() - 2001);
   } catch (e) { console.error('保存ログに失敗: ' + e.message); }
 }
 
+// v154: 保存のどこで時間がかかったか（12/23 10:25 に1本が20秒止まり、読む段階までしか絞れなかった）。まとめて保存は合計
+// 控=二重の控え ロ=ロットを探す 端=使用中のiPad 表=成績表を読む 書=成績表に書く 記=入力記録に書く
+let LAP_T_ = 0, LAPS_ = {};
+function lap_(name) { const n = Date.now(); LAPS_[name] = (LAPS_[name] || 0) + n - LAP_T_; LAP_T_ = n; }
+function lapText_() { return Object.keys(LAPS_).map(function(k) { return k + (LAPS_[k] / 1000).toFixed(1); }).join(' '); }
+
 function recordEntriesLocked_(list, out) {
   {
+    LAPS_ = {};
     LAST_LOG_DAY_ = null; NEXT_LOG_ROW_ = 0; ENTRY_LOTS_ = {}; ENTRY_GRIDS_ = {}; CLAIMS_EXEC_ = null;
     for (let i = 0; i < (list || []).length; i++) {
+      LAP_T_ = Date.now();
       try {
         out.results.push(recordOne_(list[i]));
       } catch (e) {
@@ -1106,11 +1114,14 @@ function validLogRow_(lot, serial) {
 function recordOne_(payload) {
   {
     const again = savedResult_(payload.clientId);
+    lap_('控');
     const lot = ENTRY_LOTS_[payload.lotId] || (ENTRY_LOTS_[payload.lotId] = findLot_(payload.lotId));
+    lap_('ロ');
     // 古いID（6桁）で送られてきた容器番号は、ロットの桁数にそろえる（099070 → 99070）
     if (String(payload.serial).length > lot.start.length && /^0/.test(String(payload.serial))) payload.serial = String(payload.serial).slice(String(payload.serial).length - lot.start.length);
     if (lot.status !== STATUS_ACTIVE) throw new Error('このロットは完了済みです: ' + lot.lotId);
     checkClaim_(lot.lotId, payload, true, lot.kind);
+    lap_('端');
     const serial = String(payload.serial);
     const index = Number(serial) - Number(lot.start);
     if (!(index >= 0 && index < lotSize_(lot))) throw new Error('容器番号がロットの範囲外です: ' + serial);
@@ -1133,6 +1144,7 @@ function recordOne_(payload) {
     // 表全体を書く前に1回だけ読み、上書き前の値と入力済みの本数を出す（書いた後に読み直すと遅い）
     const grid = ENTRY_GRIDS_[lot.sheetName] ||
       (ENTRY_GRIDS_[lot.sheetName] = sh.getRange(GRID_FIRST_ROW, GRID_FIRST_COL, GRID_ROWS, BLOCK_WIDTH * BLOCKS).getValues());
+    lap_('表');
     const filledBefore = countGrid_(lot, grid);
     const pr = pos.row - GRID_FIRST_ROW, pc = pos.numberCol + 1 - GRID_FIRST_COL;
     let prev = parseMassCells_(grid[pr].slice(pc, pc + 5));
@@ -1153,6 +1165,7 @@ function recordOne_(payload) {
     sh.getRange(pos.row, pos.numberCol + 1, 1, 5).setValues([cells]);
     for (let k = 0; k < 5; k++) grid[pr][pc + k] = cells[k];
 
+    lap_('書');
     const recordId = newRecordId_();
     const entered = enteredAt_(payload.clientId);
     markSaibanStale_(entered);
@@ -1185,6 +1198,7 @@ function recordOne_(payload) {
     LAST_LOG_DAY_ = today;
     const result = { recordId: recordId, clientId: payload.clientId, serial: serial, mass: mass, prev: prev, kind: kind, note: note };
     rememberSaved_(payload.clientId, result);
+    lap_('記');
 
     // 全数（欠番を含む）そろったら知らせるだけ。完了は人が押す（v97: 自動で完了しない。10/23 に確認前のロットが勝手に完了になった）
     if (prev === null && filledBefore + 1 >= lotSize_(lot)) result.full = true;
