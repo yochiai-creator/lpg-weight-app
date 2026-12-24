@@ -33,7 +33,9 @@
   /* ホーム */
   .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
   #doneLots { max-height: 70vh; overflow-y: auto; }
-  .sent-h { margin: 18px 0 6px; font-size: 16px; }
+  .sent-h { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; margin: 16px 0 8px; padding: 0 14px; font: inherit; font-size: 16px; font-weight: 700; text-align: left; color: var(--navy); background: #fff; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+  .sent-h .tri { font-size: 12px; } .sent-h .sub { font-size: 13px; font-weight: 400; }
+  .sent-h[aria-expanded="true"] .tri { transform: rotate(90deg); }
   #doneSent { background: #fff; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
   .sent-row { display: flex; align-items: center; gap: 12px; padding: 0 14px; min-height: 44px; border-top: 1px solid var(--line); cursor: pointer; font-size: 15px; }
   .sent-row:first-child { border-top: 0; }
@@ -330,7 +332,7 @@
 <div class="sp-sub">読み込み中…</div></div>
 <script>window.SPLASH_T0 = Date.now();</script>
 <header>
-  <h1>LPG容器 質量入力 <span style="font-size:12px;font-weight:400;opacity:.7">v156（断られた入力はよけて送り続ける・止まっている間も理由を知らせる）</span></h1>
+  <h1>LPG容器 質量入力 <span style="font-size:12px;font-weight:400;opacity:.7">v157（断られた入力はよけて送り続ける・止まっている間も理由を知らせる）</span></h1>
   <span class="user" id="workerBadge"></span>
   <span class="user" id="user"></span>
   <button id="btnHome" class="hidden" tabindex="-1">ロット一覧へ</button>
@@ -434,8 +436,11 @@
   <h2>完了したロット <span class="sub" style="font-size:13px;font-weight:400">（まだ送っていないもの）</span></h2>
   <div class="cards" id="doneLots"></div>
   <div id="doneSentBox" class="hidden">
-    <h3 class="sent-h">送ったロット <span class="sub" style="font-size:13px;font-weight:400">（新しい10件・押すと「入力を再開」などが出ます）</span></h3>
-    <div id="doneSent"></div>
+    <button type="button" class="sent-h" id="btnSentOpen" aria-expanded="false" aria-controls="sentBody"><span class="tri">▶</span>送ったロット <span class="sub" id="sentCount"></span></button>
+    <div id="sentBody" class="hidden">
+      <div class="sub" style="margin:0 0 6px;font-size:13px">新しい10件。行を押すと「入力を再開」などが出ます</div>
+      <div id="doneSent"></div>
+    </div>
   </div>
 
   <h2>検査表をまとめてメール送信</h2>
@@ -997,9 +1002,15 @@
       .map(function(k) { return { kind: k, lots: map[k] }; });
   }
 
+  // 送ったロットは閉じておき、見たいときだけ開く（v157）。ホームを描き直しても開いたまま、アプリを開き直すと閉じた状態
+  $('btnSentOpen').onclick = function() {
+    const open = $('sentBody').classList.toggle('hidden') === false;
+    this.setAttribute('aria-expanded', open ? 'true' : 'false');
+  };
   let openSent = '';   // 送ったロットの一覧で開いているロット
   function renderSentList(list) {
     $('doneSentBox').classList.toggle('hidden', !list.length);
+    $('sentCount').textContent = '（' + list.length + '件）';
     const box = $('doneSent'); box.innerHTML = '';
     list.forEach(function(l) {
       const c = countOf(l), row = document.createElement('div');

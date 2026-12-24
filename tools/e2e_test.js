@@ -897,6 +897,9 @@ function check(name, ok, detail) {
     const rows = () => p6.$$eval('#doneSent .sent-row', rs => rs.map(x => x.textContent));
     const sentCards = () => p6.$$eval('#doneSent .card', cs => cs.map(x => ({ t: x.querySelector('h3').textContent, b: [...x.querySelectorAll('button')].map(b => b.textContent) })));
     const r0 = await rows();
+    const shut = !(await p6.isVisible('#doneSent .sent-row')) && (await p6.textContent('#btnSentOpen')).includes('1件');
+    await p6.click('#btnSentOpen'); await p6.waitForTimeout(100);
+    check('送ったロット: 最初は閉じていて、押すと開く', shut && await p6.isVisible('#doneSent .sent-row'));
     check('送ったロット: 1行ずつの一覧に出る（カードは出さない）', r0.length === 1 && r0[0].includes('SK00201〜00300') && r0[0].includes('20kg') && r0[0].includes('送信') && r0[0].includes('PDF') && (await sentCards()).length === 0, JSON.stringify(r0));
     check('送らずに消す: 未送信の完了ロットにだけボタン', c0[0].b.includes('送らずに消す'), JSON.stringify(c0));
     const btn = () => p6.$('#doneLots .card:has-text("SK00101") button:has-text("消す")');
@@ -906,6 +909,7 @@ function check(name, ok, detail) {
     const c2 = await cards();
     check('送らずに消す: 2回目で一覧から消え、メールは送らない・PDFは残る', c2.length === 0 && !global.MAILS.some(x => x.sub.includes('SK00101')) && !!c.findLot_(L.lotId).pdf && c.findLot_(L.lotId).status === '完了', JSON.stringify(c2));
     await p6.click('#doneSent .sent-row .n'); await p6.waitForTimeout(150);
+    check('送ったロット: ホームを描き直しても開いたまま', await p6.isVisible('#doneSent .sent-row'));
     const c3 = await sentCards();
     check('送ったロット: 行を押すと「入力を再開」「一覧から消す」が出る', c3.length === 1 && c3[0].b.includes('入力を再開') && c3[0].b.includes('一覧から消す') && !c3[0].b.includes('送らずに消す'), JSON.stringify(c3));
     const hb = () => p6.$('#doneSent .card:has-text("SK00201") button:has-text("消す")');
@@ -913,6 +917,7 @@ function check(name, ok, detail) {
     check('一覧から消す: 1回目の押しでは消さない', (await rows()).length === 1);
     await (await hb()).click(); await p6.waitForTimeout(600);
     check('一覧から消す: 2回目で消え、送信の記録・PDFは残る', (await rows()).length === 0 && !!c.findLot_(S2.lotId).sentAt && !!c.findLot_(S2.lotId).pdf && !c.getBootstrap().recentDone.some(x => x.lotId === S2.lotId));
+    check('送ったロット: 1件もなければ見出しも出さない', !(await p6.isVisible('#btnSentOpen')));
     await p6.click('#btnBulkLoad'); await p6.waitForTimeout(300);
     const bl = await p6.$$eval('#bulkList label', ls => ls.map(x => ({ t: x.textContent, on: x.querySelector('input').checked })));
     check('送らずに消す: まとめて送信の一覧にも出ない', !bl.some(x => x.t.includes('SK00101')), JSON.stringify(bl));
