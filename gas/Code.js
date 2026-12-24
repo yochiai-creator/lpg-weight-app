@@ -649,8 +649,10 @@ function getHomeExtra() {
   const hidden = hiddenDoneLots_();
   // 最近完了したロット: 送っていないものは全部、送ったものは新しい10件（多すぎると重いので合わせて40件まで）
   const doneAll = all.filter(function(l) { return l.status === STATUS_DONE && !isSkipped_(l) && hidden.indexOf(l.lotId) < 0; }).reverse();
-  let sentN = 0;
-  const done = doneAll.filter(function(l) { return !l.sentAt || sentN++ < 10; }).slice(0, 40);
+  // 新しい10件は送信日の新しい順（v156。登録の新しい順だったので、今日送っても前に登録したロットは出なかった）。同じ日は登録の新しい順
+  const sentTime = function(l) { return new Date(l.sentAt).getTime() || 0; };
+  const sent = doneAll.filter(function(l) { return l.sentAt; }).sort(function(a, b) { return sentTime(b) - sentTime(a); }).slice(0, 10);
+  const done = doneAll.filter(function(l) { return !l.sentAt; }).slice(0, 40).concat(sent);
   const marks = readMarksAll_();
   const grids = readGrids_(done);
   const activeMarks = {};

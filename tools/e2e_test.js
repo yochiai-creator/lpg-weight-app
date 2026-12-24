@@ -894,21 +894,25 @@ function check(name, ok, detail) {
     const cards = async () => p6.$$eval('#doneLots .card', cs => cs.map(x => ({ t: x.querySelector('h3').textContent, b: [...x.querySelectorAll('button')].map(b => b.textContent) })));
     const c0 = await cards();
     check('最近完了したロット: 送ったものは最初は出さない', c0.length === 1 && c0[0].t.includes('SK00101'), JSON.stringify(c0));
-    await p6.check('#showSentDone'); await p6.waitForTimeout(200);
-    const c1 = await cards();
-    check('送らずに消す: 未送信の完了ロットにだけボタン', c1.length === 2 && c1.find(x => x.t.includes('SK00101')).b.includes('送らずに消す') && !c1.find(x => x.t.includes('SK00201')).b.includes('送らずに消す'), JSON.stringify(c1));
+    const rows = () => p6.$$eval('#doneSent .sent-row', rs => rs.map(x => x.textContent));
+    const sentCards = () => p6.$$eval('#doneSent .card', cs => cs.map(x => ({ t: x.querySelector('h3').textContent, b: [...x.querySelectorAll('button')].map(b => b.textContent) })));
+    const r0 = await rows();
+    check('送ったロット: 1行ずつの一覧に出る（カードは出さない）', r0.length === 1 && r0[0].includes('SK00201〜00300') && r0[0].includes('20kg') && r0[0].includes('送信') && r0[0].includes('PDF') && (await sentCards()).length === 0, JSON.stringify(r0));
+    check('送らずに消す: 未送信の完了ロットにだけボタン', c0[0].b.includes('送らずに消す'), JSON.stringify(c0));
     const btn = () => p6.$('#doneLots .card:has-text("SK00101") button:has-text("消す")');
     await (await btn()).click(); await p6.waitForTimeout(150);
-    check('送らずに消す: 1回目の押しでは消さない', (await cards()).length === 2 && (await p6.textContent('#lotMsg')).includes('もう一度押すと消します'));
+    check('送らずに消す: 1回目の押しでは消さない', (await cards()).length === 1 && (await p6.textContent('#lotMsg')).includes('もう一度押すと消します'));
     await (await btn()).click(); await p6.waitForTimeout(600);
     const c2 = await cards();
-    check('送らずに消す: 2回目で一覧から消え、メールは送らない・PDFは残る', c2.length === 1 && c2[0].t.includes('SK00201') && !global.MAILS.some(x => x.sub.includes('SK00101')) && !!c.findLot_(L.lotId).pdf && c.findLot_(L.lotId).status === '完了', JSON.stringify(c2));
-    check('一覧から消す: 送信済みのロットにはボタン（送らずに消すではない）', c2[0].b.includes('一覧から消す') && !c2[0].b.includes('送らずに消す'), JSON.stringify(c2));
-    const hb = () => p6.$('#doneLots .card:has-text("SK00201") button:has-text("消す")');
+    check('送らずに消す: 2回目で一覧から消え、メールは送らない・PDFは残る', c2.length === 0 && !global.MAILS.some(x => x.sub.includes('SK00101')) && !!c.findLot_(L.lotId).pdf && c.findLot_(L.lotId).status === '完了', JSON.stringify(c2));
+    await p6.click('#doneSent .sent-row .n'); await p6.waitForTimeout(150);
+    const c3 = await sentCards();
+    check('送ったロット: 行を押すと「入力を再開」「一覧から消す」が出る', c3.length === 1 && c3[0].b.includes('入力を再開') && c3[0].b.includes('一覧から消す') && !c3[0].b.includes('送らずに消す'), JSON.stringify(c3));
+    const hb = () => p6.$('#doneSent .card:has-text("SK00201") button:has-text("消す")');
     await (await hb()).click(); await p6.waitForTimeout(150);
-    check('一覧から消す: 1回目の押しでは消さない', (await cards()).length === 1);
+    check('一覧から消す: 1回目の押しでは消さない', (await rows()).length === 1);
     await (await hb()).click(); await p6.waitForTimeout(600);
-    check('一覧から消す: 2回目で消え、送信の記録・PDFは残る', (await cards()).length === 0 && !!c.findLot_(S2.lotId).sentAt && !!c.findLot_(S2.lotId).pdf && !c.getBootstrap().recentDone.some(x => x.lotId === S2.lotId));
+    check('一覧から消す: 2回目で消え、送信の記録・PDFは残る', (await rows()).length === 0 && !!c.findLot_(S2.lotId).sentAt && !!c.findLot_(S2.lotId).pdf && !c.getBootstrap().recentDone.some(x => x.lotId === S2.lotId));
     await p6.click('#btnBulkLoad'); await p6.waitForTimeout(300);
     const bl = await p6.$$eval('#bulkList label', ls => ls.map(x => ({ t: x.textContent, on: x.querySelector('input').checked })));
     check('送らずに消す: まとめて送信の一覧にも出ない', !bl.some(x => x.t.includes('SK00101')), JSON.stringify(bl));
@@ -1393,6 +1397,13 @@ function check(name, ok, detail) {
     const r2 = c.sendLotsMail(ids);
     check('まとめて送信: 20ロットを超えたら分けて送る', r2.mails === 2 && global.MAILS.length === before + 3 && global.MAILS[before + 1].att.length === 20 && global.MAILS[before + 2].att.length === 2);
     check('最近完了したロット: 送ったものは新しい10件だけ', c.getBootstrap().recentDone.filter(l => l.prefix === 'BM').length === 10 && c.getBootstrap().recentDone[0].lotId === ids[21]);
+    { // 前に登録したロットを後から送ったら、いちばん上に出る（12/24 今日送った HXR が、後で登録した HER に隠れた）
+      const sh = m.ss.getSheetByName('ロット');
+      ids.forEach(id => sh.getRange(c.findLot_(id).row, 16).setValue('2026/12/4'));
+      sh.getRange(c.findLot_(ids[2]).row, 16).setValue('2026/12/24');
+      const rd = c.getBootstrap().recentDone.filter(l => l.prefix === 'BM');
+      check('送ったロット: 新しい10件は送信日の新しい順', rd.length === 10 && rd[0].lotId === ids[2] && rd[1].lotId === ids[21], rd.map(l => l.lotId + ' ' + l.sentAt).join(','));
+    }
     const b3 = global.MAILS.length;
     const r3 = c.sendLotsMail({ lotIds: [ids[0], ids[1]], saiban: true });
     const m3 = global.MAILS[b3], today = c.tokyoDate_(new Date());
