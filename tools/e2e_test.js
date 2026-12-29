@@ -1086,7 +1086,7 @@ function check(name, ok, detail) {
     check('二重送信: 成績表に入っていなければ「保存済み」の記録があっても書く', r4.recordId !== 'Rfake' && !r4.duplicateSend && c.getLot(L.lotId).entries['00150'] === 16.7, JSON.stringify(r4));
     const slog = m.ss.getSheetByName('_保存ログ');
     check('保存ログ: 保存のたびに1行（入力と結果）', !!slog && slog.getLastRow() >= 5 && String(slog.getRange(slog.getLastRow(), 4).getValue()).includes('00150/16.7/dX-zzz-9'));
-    check('保存ログ: 順番待ちと処理の時間・内訳を残す', /^v154 待\d+\.\ds 処理\d+\.\ds 控\d+\.\d ロ\d+\.\d 端\d+\.\d 表\d+\.\d 書\d+\.\d 記\d+\.\d$/.test(String(slog.getRange(slog.getLastRow(), 7).getValue())), slog.getRange(slog.getLastRow(), 7).getValue());
+    check('保存ログ: 順番待ちと処理の時間・内訳を残す', /^v158 待\d+\.\ds 処理\d+\.\ds 控\d+\.\d 開\d+\.\d ロ\d+\.\d 端\d+\.\d 表\d+\.\d 書\d+\.\d 記\d+\.\d$/.test(String(slog.getRange(slog.getLastRow(), 7).getValue())), slog.getRange(slog.getLastRow(), 7).getValue());
     // 覚えておいた結果（キャッシュ）が消えていても、同じ時刻の同じ入力が記録にあれば書かない（10/26 HEP81346）
     const tt = Date.now() - 5 * 60 * 1000, cid = 'dX-' + tt.toString(36) + '-8';
     const r5 = c.recordEntries([{ lotId: L.lotId, serial: '00160', mass: 16.4, clientId: cid, devId: 'dX' }]).results[0];
@@ -1281,6 +1281,20 @@ function check(name, ok, detail) {
     await p.keyboard.press('NumpadMultiply'); await p.waitForTimeout(500);
     check('破棄したあとは、ふつうに直前（保存済み）を取り消せる', c.getLot(L.lotId).entries['00105'] === undefined, JSON.stringify(c.getLot(L.lotId).entries));
     await p.close();
+  }
+  // ---- ロットの行を覚えておいても、行がずれた・状態が変わったときに古いものを使わない（v158）
+  { const m = load(), c = m.ctx; c.setup();
+    const A = c.createLot({ prefix: 'RC', start: '00101', kind: '20kg' }), B = c.createLot({ prefix: 'RC', start: '00201', kind: '20kg' });
+    const rowB = c.findLot_(B.lotId).row; c.findLot_(B.lotId);
+    check('ロットの行: 2回目は覚えた行から同じロットを返す', c.CacheService.getScriptCache().get('LOTROW_' + B.lotId) === String(rowB) && c.findLot_(B.lotId).row === rowB);
+    c.deleteLot({ lotId: A.lotId });
+    const b2 = c.findLot_(B.lotId);
+    check('ロットの行: 前のロットを削除して行がずれても、正しいロットを返す', b2.lotId === B.lotId && b2.row === rowB - 1, JSON.stringify([rowB, b2.row, b2.lotId]));
+    let e1 = ''; try { c.findLot_(A.lotId); } catch (e) { e1 = e.message; }
+    check('ロットの行: 削除したロットは見つからない', e1.includes('見つかりません'), e1);
+    c.recordEntry({ lotId: B.lotId, serial: '00201', mass: 16.6 }); c.completeLot({ lotId: B.lotId, send: false });
+    const r = c.recordEntries([{ lotId: B.lotId, serial: '00202', mass: 16.6, clientId: 'dR-zz1-1', devId: 'dR' }]);
+    check('ロットの行: 完了したロットには、覚えた行からでも書けない', r.error.includes('完了済み') && c.findLot_(B.lotId).status === '完了', r.error);
   }
   // ---- よけた入力があるロットは完了にさせない
   { const m = load(), c = m.ctx; c.setup();

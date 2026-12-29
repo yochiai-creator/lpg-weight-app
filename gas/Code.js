@@ -578,8 +578,27 @@ function readLots_() {
 }
 
 // ロットを1件探す。ロットシートが大きくなっても速いよう、A列を検索して見つかった行だけ読む
+// 前に見つけた行番号を覚えておき、その行だけ読む（v158。検索より読み取りの回数が少ない。12/29 14:09 にここで25秒止まった）。
+// 中身は毎回シートから読むので、完了・再開はすぐ分かる。行がずれていたら（ロットの削除など）今までどおり検索する
+const LOT_ROW_PREFIX = 'LOTROW_';
+function lotRowCache_(lotId, row) {
+  try {
+    const c = CacheService.getScriptCache();
+    if (row) c.put(LOT_ROW_PREFIX + lotId, String(row), 6 * 3600);
+    else return Number(c.get(LOT_ROW_PREFIX + lotId)) || 0;
+  } catch (e) { /* 覚えられなくても検索で見つかる */ }
+  return 0;
+}
 function findLot_(lotId) {
   const sh = getSheet_(SHEET_LOTS);
+  lap_('開');   // スプレッドシートを開くまで
+  const known = lotRowCache_(lotId);
+  if (known >= 2) {
+    try {
+      const l = lotRowToObj_(sh.getRange(known, 1, 1, LOT_HEADERS.length).getDisplayValues()[0]);
+      if (l.lotId === lotId) { l.row = known; return l; }
+    } catch (e) { /* 行がなくなっていたら検索する */ }
+  }
   const last = sh.getLastRow();
   if (last >= 2) {
     const col = sh.getRange(2, 1, last - 1, 1);
@@ -588,12 +607,12 @@ function findLot_(lotId) {
       if (cell) {
         const lot = lotRowToObj_(sh.getRange(cell.getRow(), 1, 1, LOT_HEADERS.length).getDisplayValues()[0]);
         lot.row = cell.getRow();
-        if (lot.lotId === lotId) return lot;
+        if (lot.lotId === lotId) { lotRowCache_(lotId, lot.row); return lot; }
       }
     }
   }
   const lots = readLots_();
-  for (let i = 0; i < lots.length; i++) if (lots[i].lotId === lotId) return lots[i];
+  for (let i = 0; i < lots.length; i++) if (lots[i].lotId === lotId) { lotRowCache_(lotId, lots[i].row); return lots[i]; }
   // 番号を直したロット（例 HXP099001 → HXP99001）は古いIDでも見つける
   const alias = lotAliases_()[lotId];
   if (alias && alias !== lotId) return findLot_(alias);
@@ -977,14 +996,14 @@ function saveLog_(list, out) {
     }
     const items = (list || []).map(function(e) { return [e.lotId, e.serial, e.mass === null ? (e.missing ? '欠番' : e.repair ? '修正' : '') : e.mass, e.clientId].join('/'); }).join(' ; ');
     const res = (out.results || []).map(function(r) { return (r.recordId || '-') + (r.duplicateSend ? '(二重)' : '') + (r.already ? '(済)' : ''); }).join(' ; ');
-    const ver = out.t1 ? 'v154 待' + (out.waitMs / 1000).toFixed(1) + 's 処理' + ((Date.now() - out.t1) / 1000).toFixed(1) + 's ' + lapText_() : 'v154';
+    const ver = out.t1 ? 'v158 待' + (out.waitMs / 1000).toFixed(1) + 's 処理' + ((Date.now() - out.t1) / 1000).toFixed(1) + 's ' + lapText_() : 'v158';
     sh.appendRow([new Date(), userEmail_(), (list || []).length, items.slice(0, 5000), res.slice(0, 5000), out.error || '', ver]);
     if (sh.getLastRow() > 2200) sh.deleteRows(2, sh.getLastRow() - 2001);
   } catch (e) { console.error('保存ログに失敗: ' + e.message); }
 }
 
 // v154: 保存のどこで時間がかかったか（12/23 10:25 に1本が20秒止まり、読む段階までしか絞れなかった）。まとめて保存は合計
-// 控=二重の控え ロ=ロットを探す 端=使用中のiPad 表=成績表を読む 書=成績表に書く 記=入力記録に書く
+// 控=二重の控え 開=スプレッドシートを開く ロ=ロットの行を読む 端=使用中のiPad 表=成績表を読む 書=成績表に書く 記=入力記録に書く
 let LAP_T_ = 0, LAPS_ = {};
 function lap_(name) { const n = Date.now(); LAPS_[name] = (LAPS_[name] || 0) + n - LAP_T_; LAP_T_ = n; }
 function lapText_() { return Object.keys(LAPS_).map(function(k) { return k + (LAPS_[k] / 1000).toFixed(1); }).join(' '); }
